@@ -23,10 +23,17 @@ public class BillsPipelineParityTests
         ["checkin_cartao_e_parcelado"] = [("• Tênis\n", "• Tênis (2/3)\n"), ("• Última parcela\n", "• Última parcela (3/3)\n")],
     };
 
-    /// <summary>Desvio 285: o total mensal do catálogo usa o fator quinzenal 26/12 (200 x 26/12 = 433,33 em vez de 432).</summary>
-    private static readonly Dictionary<string, (string From, string To)[]> Deviation285 = new(StringComparer.Ordinal)
+    /// <summary>
+    /// Desvio 288: contas fixas, todas as contas e contas atrasadas ganharam consultas e textos novos. Os cenários antigos ficam no harness
+    /// como evidência; o novo é provado em <c>FixedBillsDomainTests</c> e nos testes de integração.
+    /// </summary>
+    private static readonly HashSet<string> RetiredByDeviation288 = new(StringComparer.Ordinal)
     {
-        ["todas_catalogo"] = [("Total despesas mensais: R$ 2.451,60", "Total despesas mensais: R$ 2.452,93")],
+        "fixas_pendentes_misto", "fixas_pendentes_vazio", "fixas_pendentes_todas_executadas", "fixas_pendentes_filtra_executadas",
+        "fixas_pendentes_fevereiro", "fixas_pendentes_dezembro", "fixas_pendentes_so_receitas", "fixas_pendentes_erro_no_banco",
+        "todas_catalogo", "todas_vazio", "todas_so_receitas", "todas_so_anuais", "todas_erro_no_banco",
+        "atrasadas_vazio", "atrasadas_pendentes", "atrasadas_com_atrasadas", "atrasadas_cartao_debita_hoje", "atrasadas_so_cartao_vira_vazio",
+        "atrasadas_fatura_hoje", "atrasadas_fatura_vencida", "atrasadas_erro_no_banco", "atrasadas_data_diferente",
     };
 
     /// <summary>Resolver a fatura do cartão é detalhe do motor de agendamentos (013); o rótulo do Flask não tem equivalente aqui.</summary>
@@ -36,8 +43,11 @@ public class BillsPipelineParityTests
     [Trait("AC", "012-017")]
     public async Task EveryBillsScenario_MatchesTheFlask()
     {
-        var scenarios = BillsScenarios.All.Where(s => !Deviation210.Contains(s.GetProperty("name").GetString()!)).ToList();
-        scenarios.Count.ShouldBeGreaterThan(60);
+        var scenarios = BillsScenarios.All
+            .Where(s => !Deviation210.Contains(s.GetProperty("name").GetString()!))
+            .Where(s => !RetiredByDeviation288.Contains(s.GetProperty("name").GetString()!))
+            .ToList();
+        scenarios.Count.ShouldBeGreaterThan(40);
 
         var failures = new List<string>();
         foreach (var scenario in scenarios)
@@ -98,7 +108,7 @@ public class BillsPipelineParityTests
         var reply = await rig.SendAsync(body.GetProperty("texto").GetString()!, body.GetProperty("numero_remetente").GetString()!);
 
         result.GetProperty("status").GetInt32().ShouldBe(200, name);
-        var expectedReply = result.GetProperty("body").GetProperty("resposta").GetString();
+        var expectedReply = Deviation288Menu.Expected(result.GetProperty("body").GetProperty("resposta").GetString());
 
         // Desvio 008: o Flask escreve str(e) depois dos dois-pontos; aqui a mensagem termina no ponto.
         if (scenario.GetProperty("deviation").GetString() == "008" && expectedReply!.StartsWith("❌ Erro ao salvar transações: ", StringComparison.Ordinal))
@@ -110,14 +120,6 @@ public class BillsPipelineParityTests
         if (Deviation269.TryGetValue(name, out var replacements))
         {
             foreach (var (from, to) in replacements)
-            {
-                expectedReply = expectedReply!.Replace(from, to, StringComparison.Ordinal);
-            }
-        }
-
-        if (Deviation285.TryGetValue(name, out var totalReplacements))
-        {
-            foreach (var (from, to) in totalReplacements)
             {
                 expectedReply = expectedReply!.Replace(from, to, StringComparison.Ordinal);
             }

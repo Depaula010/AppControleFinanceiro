@@ -64,8 +64,8 @@ Exceção em qualquer passo cai na linha 7/8 da §3. Dentro das intenções do t
 | `Transferência` | template | 012a | `transaction_intents.py:312-442`; desvio 151 **implementado** (no Flask falhava sempre) |
 | `Pagamento Fatura` | inline | 012a | `whatsapp_handler.py:1071-1112` |
 | paguei/quitei... | inline | 012b | `whatsapp_handler.py:444-705` |
-| `Consulta Saldo`, `Consulta Reserva`, `Consulta Detalhes Reserva`, `Consulta Potes` | inline | 012c | `whatsapp_handler.py:758-944` |
-| `Listar Contas`, `Ajustar Saldo Inicial`, `Consulta Período`, `Consulta Valor Fatura`, `Consulta Categoria Específica` | template | 012c | `admin_intents.py`, `analytics_intents.py` |
+| `Consulta Saldo`, `Consulta Reserva`, `Consulta Potes` | inline | 012c | `whatsapp_handler.py:758-944` |
+| `Consulta Período`, `Consulta Valor Fatura` | template | 012c | `admin_intents.py`, `analytics_intents.py` |
 | `Consulta Contas Fixas`, `Consulta Todas Contas`, `Vencimentos Hoje`, `Vencimentos Amanhã`, `Vencimentos Essa Semana`, `Contas Atrasadas` | template | 012d | `admin_intents.py`, `notification_intents.py` |
 | `Criar Evento`, `Deletar Evento`, `Consultar Agenda`, `Horários Livres` (+ confirmação e rota, §4 passos 3-4) | template | 012e | `calendar_intents.py` |
 | `Configurar Notificações` | inline | 012f | `whatsapp_handler.py:1192-1370` |
@@ -105,13 +105,20 @@ Origem: `whatsapp_handler.py:444-705`. `extract_payment_items` (prompt §8, sem 
 ### 6.c (012c) Consultas financeiras
 
 - **Consulta Saldo** (inline): contas ativas ⇒ `extract_saldo_query` (`nome_conta`); nome ⇒ `get_account_by_name` (ativa, desvio 039); não achou ⇒ `🤔 Não encontrei uma conta chamada '{nome}'.`; `get_saldo_contas` (consolidadas, ativas, `ORDER BY tipo_conta, nome_conta`); vazio ⇒ `❌ Você não tem contas cadastradas.`; uma ⇒ ícone + nome + tipo + saldo; várias ⇒ `Seus Saldos` + total geral.
-- **Consulta Reserva / Detalhes Reserva** (inline): `IEmergencyReserveService` (005, desvio 014). Textos de `whatsapp_handler.py:758-850`.
+- **Consulta Reserva** (inline; "minha reserva"): `IEmergencyReserveService` (005, desvio 014), resumo e itens numa só resposta (desvio 288).
 - **Consulta Potes** (inline): `get_pote_status` com o período do desvio 015 (cada pote no seu período); `🏷️*{pote}*\n  Gasto: ...\n  Limite: ...\n  Resta: ...`.
-- **Listar Contas**, **Ajustar Saldo Inicial** (regex do valor, nome da conta contido na mensagem; `UPDATE contas SET saldo_inicial`), **Consulta Valor Fatura** (`ensure_current_invoice_exists`, resumida ou detalhada), **Consulta Categoria Específica** (`get_category_spending`, mês de hoje), **Consulta Período** (`PeriodQueryService`, `extract_period_query` com cache `period_query`).
+- **Consulta Valor Fatura** (`ensure_current_invoice_exists`, resumida ou detalhada), **Consulta Período** (`PeriodQueryService`, `extract_period_query` com cache `period_query`; desvio 288: categoria sem período dito (`period_type` ausente, nulo ou não texto) é o gasto da categoria no mês atual (`get_category_spending`), texto `Consulta de Categoria (Este Mês)`; sem categoria, o padrão continua `hoje`).
+- **Desvio 288:** `Listar Contas` (absorvida por `Consulta Saldo`), `Ajustar Saldo Inicial`, `Consulta Categoria Específica` e `Consulta Detalhes Reserva` deixaram de existir.
 
 ### 6.d (012d) Contas fixas e vencimentos
 
-`FixedBillsService.list_pending_bills_formatted`, `list_all_bills_formatted`, `get_vencimentos_periodo` + `format_vencimentos_message` (hoje, amanhã, 7 dias), `Contas Atrasadas` (snapshot e mensagem do `NightlyCheckinService` da 013 em modo somente leitura, §7.9) e a resposta ao check-in noturno (`parse_checkin_response`, `process_response`, `mark_bills_as_paid`). "Já pago no mês" continua por **igualdade de `descricao`** (o desvio 012 não vale aqui: a quitação do WhatsApp/SMS não grava `agendamento_id`; Q-012-3).
+`get_vencimentos_periodo` + `format_vencimentos_message` (hoje, amanhã, 7 dias) e a resposta ao check-in noturno (`parse_checkin_response`, `process_response`, `mark_bills_as_paid`). "Já pago" é o do check-in (`SchedulePaymentSql`, desvio 280).
+
+Desvio 288 (receita = grupo `Renda`, ou macro `Receitas Gerais` do grupo `Geral`; fora das três listas):
+
+- **Consulta Contas Fixas** ("minhas despesas fixas"): `FIXO` e `LEMBRETE_VARIAVEL` ativos, pagos e pendentes. Vale o vencimento do mês (contínuos: o próximo vencimento pendente, mesmo atrasado). Situação: há ocorrência pendente ⇒ pendente; senão há paga (contínuo: lançamento do agendamento com competência ou data no mês) ⇒ paga; senão sem vencimento neste mês. Ocorrência não paga anterior a `data_inicio` não conta como pendente. Status pela data do vencimento; cartão aparece "na fatura", nunca "ATRASADO"; valor nulo ⇒ "valor variável"; rodapé com total previsto e quanto falta pagar, somados em `decimal`.
+- **Consulta Todas Contas** ("todas as minhas despesas"): cadastro ativo `FIXO`, `LEMBRETE_VARIAVEL`, `PARCELADO`, sem filtro de mês.
+- **Contas Atrasadas** ("despesas atrasadas"): agendamentos lançáveis não pagos com vencimento anterior a hoje (desde `hoje−30`; contínuos sem limite), fora despesa fixa no cartão e vencimentos anteriores a `data_inicio`, mais as faturas vencidas com valor (mesma consulta do check-in, `hoje−30`). Cada item mostra a data e os dias de atraso.
 
 ### 6.e (012e) Calendário
 
@@ -169,7 +176,7 @@ Prompt `get_message_intent` (§8). Resposta: JSON `{"intent": "..."}`; `null`/au
 
 ### 7.9 Check-in noturno (colisão com a 013)
 
-A 013 entregou o job, o snapshot (`NightlyCheckinService.CollectSnapshotAsync`), o formatador (`FormatConsolidatedMessage`, com `checkinId` nulo = modo leitura) e a sessão no Redis (`nightly_checkin:{numero}:{id}`, formato JSON do Python). A 012 **reutiliza** esse serviço para `Contas Atrasadas` e implementa o que a 013 deixou: `INightlyCheckinResponder` (`parse_checkin_response`; **desvio 210, implementado**: palavras de confirmação e de adiamento por **palavra inteira** ("assim", "okay", "joaquim" não confirmam) e o adiamento tem prioridade ("ok não" adia): `ok`/👍/✅ ⇒ todos, `não`/`depois` ⇒ nenhum e encerra, números ⇒ parcial, inválido ⇒ encerra; `process_response`; `mark_bills_as_paid` via `IScheduleExecutor`, com a data do vencimento real se o atraso é ≤ 1 dia, senão hoje; sessão sempre apagada, inclusive em exceção). Até o responder existir (012d) o padrão devolve "não tratada". Palavras de escape (`nightly_checkin_service.py:140-152`): `gastei`, `gasto`, `comprei`, `compra`, `paguei`, `pagamento`, `recebi`, `recebimento`, `transferi`, `transferência`, `transferencia`, `saldo`, `extrato`, `consulta`, `quanto`, `valor`, `add`, `criar`, `registrar`, `lançar`, `lancar`, `agendar`, `evento`, `compromisso`, `agenda`, `horário`, `horario`, `config`, `configurar`, `mudar`, `alterar` (desvio 210: casadas como palavra inteira, aceitando o plural simples `s`/`es`; "valorizar" não escapa, "gastos" e "valores" escapam).
+A 013 entregou o job, o snapshot (`NightlyCheckinService.CollectSnapshotAsync`), o formatador (`FormatConsolidatedMessage`, com `checkinId` nulo = modo leitura) e a sessão no Redis (`nightly_checkin:{numero}:{id}`, formato JSON do Python). Desvio 288: `Contas Atrasadas` deixou de reutilizar esse serviço (tem consulta própria, §6.d). A 012 implementa o que a 013 deixou: `INightlyCheckinResponder` (`parse_checkin_response`; **desvio 210, implementado**: palavras de confirmação e de adiamento por **palavra inteira** ("assim", "okay", "joaquim" não confirmam) e o adiamento tem prioridade ("ok não" adia): `ok`/👍/✅ ⇒ todos, `não`/`depois` ⇒ nenhum e encerra, números ⇒ parcial, inválido ⇒ encerra; `process_response`; `mark_bills_as_paid` via `IScheduleExecutor`, com a data do vencimento real se o atraso é ≤ 1 dia, senão hoje; sessão sempre apagada, inclusive em exceção). Até o responder existir (012d) o padrão devolve "não tratada". Palavras de escape (`nightly_checkin_service.py:140-152`): `gastei`, `gasto`, `comprei`, `compra`, `paguei`, `pagamento`, `recebi`, `recebimento`, `transferi`, `transferência`, `transferencia`, `saldo`, `extrato`, `consulta`, `quanto`, `valor`, `add`, `criar`, `registrar`, `lançar`, `lancar`, `agendar`, `evento`, `compromisso`, `agenda`, `horário`, `horario`, `config`, `configurar`, `mudar`, `alterar`, mais `despesa` e `reserva` (desvio 288) (desvio 210: casadas como palavra inteira, aceitando o plural simples `s`/`es`; "valorizar" não escapa, "gastos" e "valores" escapam).
 
 ### 7.10 Convenções
 
@@ -254,8 +261,9 @@ Numeração a partir de 150 (130+ é da 013; 120-122 da 014). Arquivos em `parit
 | 231 | Linha: saldo inicial das contas **ativas** + transações consolidadas anteriores à janela + acumulado do período (só consolidadas, só contas ativas); pizza e barras: só consolidadas | `AnalyticsReader` |
 | 232 | `Comparação Mensal`: `SUM(ABS(valor))`, `formatar_moeda` (`R$ 2.555,50`), variação com vírgula decimal e positiva quando o gasto aumenta, desempate das variações iguais pelo nome da categoria | `MonthlyComparison`, `AnalyticsReader` |
 | 233 | `Análise Inteligente`: maiores gastos `ORDER BY ABS(valor) DESC, id`; dias da semana traduzidos no código (`WeekdayNames`) | `AnalyticsReader`, `AnalyticsReport` |
-| 269 | Parcelado com contador: `Consulta Todas Contas` mostra as já pagas (`Robo aspirador (4/18)`); contas fixas pendentes, vencimentos, contas atrasadas, respostas do check-in, "paguei" e previsão de gastos mostram a parcela da vez (`(5/18)`); detalhe da fatura não duplica o sufixo | `InstallmentLabel`, `FixedBillsMessages`, `DueDatesMessage`, `CheckinSessionItem.Label`, `FixedBill.Label` |
-| 270 | Parcelado com parcela restante entra em contas fixas pendentes, vencimentos, previsão de gastos e no "paguei" (quitado pelo executor do check-in) | `FixedBillsReader`, `AnalyticsReader`, `AutomationLookups`, `BillSettlement` |
+| 269 | Parcelado com contador: `Consulta Todas Contas` mostra as já pagas (`Robo aspirador (4/18)`); vencimentos, contas atrasadas, respostas do check-in, "paguei" e previsão de gastos mostram a parcela da vez (`(5/18)`); detalhe da fatura não duplica o sufixo | `InstallmentLabel`, `FixedBillsMessages`, `DueDatesMessage`, `CheckinSessionItem.Label`, `FixedBill.Label` |
+| 270 | Parcelado com parcela restante entra em vencimentos, contas atrasadas, previsão de gastos e no "paguei" (quitado pelo executor do check-in) | `FixedBillsReader`, `AnalyticsReader`, `AutomationLookups`, `BillSettlement` |
+| 288 | Intenções de consulta enxutas: despesas fixas, atrasadas e todas (sem receitas); saldo absorve a lista de contas; reserva junta resumo e itens; categoria dentro de `Consulta Período`; `Ajustar Saldo Inicial` removida; `despesa`/`reserva` escapam do check-in | `FixedBillsReader`, `FixedBillsMessages`, `OverdueMessage`, `OverdueIntent`, `ReserveIntent`, `PeriodIntent`, `Prompts/*` |
 
 Não implementados (adiados): 154, 157 e 160.
 
@@ -281,7 +289,7 @@ Convenção: `AC-012-NNN`, faixa por sub-entrega (0xx = 012-0, 1xx = 012a, 2xx =
 - **AC-012-015** Dado `nightly_checkin_active` e palavra de escape (palavra inteira, desvio 210) no texto, então a chave é apagada e o pipeline continua; sem palavra de escape o responsável pelo check-in decide a resposta.
 - **AC-012-016** Prompts de todas as chamadas desta feature renderizam idênticos ao Python (fixtures), com `UserId` e política de cache da §8.
 - **AC-012-017** O pipeline reproduz o Flask nos cenários do harness (ordem dos passos, respostas e chamadas).
-- **AC-012-018** (desvio 259) Idempotência: o corpo do webhook aceita `message_id` (texto, opcional, até 128 caracteres); a mesma mensagem do mesmo número reenviada em até 10 min responde `sucesso` com `resposta` vazia, sem tocar o Gemini nem o pipeline. Sem `message_id` nada é descartado (comparar só o texto engoliria "sim"/"ok" repetidos de propósito); Redis fora processa; falha no processamento libera o id para o reenvio do bot. **Depende do bot (Node) enviar o `message_id`** (no Baileys, `message.key.id`).
+- **AC-012-018** (desvio 259) Idempotência: o corpo do webhook aceita `message_id` (texto, opcional, até 128 caracteres); a mesma mensagem do mesmo número reenviada em até 10 min responde `sucesso` com `resposta` vazia, sem tocar o Gemini nem o pipeline. Sem `message_id` nada é descartado (comparar só o texto engoliria "sim"/"ok" repetidos de propósito); Redis fora processa (desvio 289: só é repetida a mensagem cuja chave existe); falha no processamento libera o id para o reenvio do bot. **Depende do bot (Node) enviar o `message_id`** (no Baileys, `message.key.id`).
 - **AC-012-018** Estado Redis: pendência lida e regravada preserva chaves desconhecidas; `process_confirmation_response` bate com o Python em todos os ramos (fixtures).
 
 **012a — Transações**
@@ -311,17 +319,17 @@ Convenção: `AC-012-NNN`, faixa por sub-entrega (0xx = 012-0, 1xx = 012a, 2xx =
 
 **012c — Consultas**
 - **AC-012-301** Saldo de uma conta, de todas, conta inexistente, sem contas (fixtures de texto).
-- **AC-012-302** Reserva e detalhes (todas as periodicidades; vazio).
+- **AC-012-302** (desvio 288) "Minha reserva": resumo e itens numa resposta (todas as periodicidades; vazio).
 - **AC-012-303** Potes (nenhum, vários; período por pote).
-- **AC-012-304** Listar contas agrupadas por tipo; vazio.
-- **AC-012-305** Ajustar saldo: valor com milhar e vírgula, conta contida na mensagem, falta de valor, falta de conta (lista), sucesso.
+- **AC-012-304** Retirado (desvio 288: `Listar Contas` removida).
+- **AC-012-305** Retirado (desvio 288: `Ajustar Saldo Inicial` removida).
 - **AC-012-306** Fatura resumida (uma, várias, nenhuma) e detalhada (agrupada por data, parcelas, ícones); cartão não achado.
-- **AC-012-307** Categoria específica e período (hoje, ontem, fim de semana, semana, 7 dias, mês, mês passado; com categoria; vazio).
+- **AC-012-307** Período (hoje, ontem, fim de semana, semana, 7 dias, mês, mês passado; com categoria; vazio); categoria sem período ⇒ mês atual (desvio 288).
 
 **012d — Contas fixas e vencimentos**
-- **AC-012-401** Contas fixas pendentes (despesas, cartão, receitas, totais, status por dia) e catálogo completo (periodicidades, fatores).
+- **AC-012-401** (desvio 288) Despesas fixas do mês (pendentes, pagas, sem vencimento; cartão; totais; status pela data) e todas as despesas cadastradas (periodicidades, `DIARIA`, fatores); receitas fora.
 - **AC-012-402** Vencimentos hoje, amanhã e 7 dias (virada de mês, anual, receitas × despesas × faturas, totais); (desvio 161) a checagem de "já pago no mês" por descrição considera só transações do mesmo usuário (`t.usuario_id = a.usuario_id`): a transação de outro usuário com a mesma descrição não esconde a conta.
-- **AC-012-403** Contas atrasadas: snapshot (pendentes 7 dias, atrasadas, faturas) e texto somente leitura; vazio ⇒ `✅ Você não tem contas atrasadas! Tudo em dia! 🎉`.
+- **AC-012-403** (desvio 288) Despesas atrasadas: vencidas há 1 dia ou mais (até `hoje−30`), mais faturas vencidas com valor; dias de atraso e total; vazio ⇒ `✅ Você não tem despesas atrasadas! Tudo em dia! 🎉`.
 - **AC-012-404** (desvio 210: palavra inteira, adiamento antes da confirmação; "assim"/"okay" ⇒ inválido e "ok não" ⇒ adia, sem pagar nada; os cenários antigos do harness ficam em `BillsPipelineParityTests.Deviation210`) Resposta ao check-in: `ok`/👍/✅ confirma todos; `1`, `1 e 3`, `1, 2, 4` parcial; `não`/`depois` encerra sem pagar; inválido encerra; a sessão some sempre; contas pagas viram transações com `agendamento_id` (data do vencimento real se atraso ≤ 1 dia, senão hoje). **Desvio 252:** `LEMBRETE_VARIAVEL` não é lançado pelo valor previsto às cegas; depois do "ok" o bot pergunta o valor de cada um (número, "ok" = previsto, "pular" = não lança), em chave própria `nightly_checkin_values:{numero}:{id}` e na mesma janela de 1 h; **Desvio 254:** o diálogo é um estado tipado (`CheckinDialogState`: `Expired`, `AwaitingConfirmation`, `AwaitingValues`) e `CheckinDialogStore` é o único dono das chaves Redis (sessão do job, flag ativa e `nightly_checkin_values`); o valor informado vai em `ScheduleExecutionRequest.Amount`.
 
 **012e — Calendário**
@@ -391,6 +399,6 @@ Leitura: `usuarios`, `contas`, `faturas`, `transacoes`, `subcategoria`, `macroca
 - **Q-012-3** A quitação por WhatsApp/SMS deve gravar `agendamento_id` (coerente com o desvio 012 e a 013)? Padrão: não.
 - **Q-012-4** (resolvida: desvio 155 implementado, ponteiro `last_pending_event`) Qual evento pendente é "o mais recente"? Hoje a ordem do `KEYS` decide (desvio 155).
 - **Q-012-5** (resolvida: desvio 151 implementado) Alguém usa `Transferência` pelo WhatsApp? Hoje responde "Algo deu errado" para todos.
-- **Q-012-6** (resolvida) A 013 entregou o snapshot e o formatador; a 012 os reutiliza e implementa só a resposta ao check-in.
+- **Q-012-6** (resolvida) A 013 entregou o snapshot e o formatador; a 012 implementa a resposta ao check-in (desde o desvio 288 `Contas Atrasadas` não os usa).
 - **Q-012-7** O motivo específico dos erros do Google (`Erro ao criar evento: ...`) pode ser omitido (desvio 008) ou o produto quer uma lista de motivos permitidos?
 - **Q-012-8** A migração da matplotlib para ScottPlot (já na 013) é aceitável para barras e linha também (imagem diferente, dados iguais)?

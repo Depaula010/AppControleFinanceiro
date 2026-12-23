@@ -10,6 +10,7 @@ Analise a pergunta sobre consulta de saldo: "⟦MSG⟧"
     Exemplos:
     - "quanto eu tenho na minha conta?" → {"nome_conta": null}
     - "qual meu saldo?" → {"nome_conta": null}
+    - "quais contas eu tenho?" → {"nome_conta": null}
     - "quanto tenho no Nubank?" → {"nome_conta": "Nubank"}
     - "saldo da carteira" → {"nome_conta": "Carteira"}
     

@@ -23,10 +23,23 @@ public class FinancePipelineParityTests
         ["resposta_ok_sem_descricao_final_falha"] = "150",
         ["resposta_ok_parcelada_sem_descricao_final"] = "150",
         ["transferencia_com_contas"] = "151",
-        ["ajuste_valor_decimal_ponto"] = "273", // "12.50" agora é 12,50 (no Flask era 1.250)
         ["despesa_parcelada"] = "281", // "em 3x de 90" agora é 3 parcelas de 90 (total 270), no Flask 90 no total
         ["despesa_parcelada_cartao"] = "281",
         ["despesa_data_inventada_pelo_modelo"] = "281", // a data informada aparece na confirmação (linha 📅)
+    };
+
+    /// <summary>
+    /// Desvio 288: cenários das intenções removidas ou fundidas (reserva sem detalhes, <c>Listar Contas</c>, <c>Ajustar Saldo Inicial</c>,
+    /// <c>Consulta Categoria Específica</c>). Ficam no harness como evidência; <see cref="Deviation288Tests"/> prova o novo.
+    /// </summary>
+    private static readonly HashSet<string> RetiredByDeviation288 = new(StringComparer.Ordinal)
+    {
+        "reserva_resumo", "reserva_resumo_zero", "reserva_detalhes", "reserva_detalhes_tres_meses", "reserva_detalhes_vazio",
+        "reserva_detalhes_impacto_nulo",
+        "contas_listar", "contas_listar_vazio",
+        "ajuste_sucesso", "ajuste_cartao", "ajuste_sem_valor", "ajuste_sem_conta", "ajuste_sem_conta_nem_contas", "ajuste_falha",
+        "ajuste_valor_decimal_ponto", "ajuste_erro_no_banco",
+        "categoria_gasto", "categoria_gasto_zero", "categoria_nao_identificada", "categoria_json_invalido",
     };
 
     /// <summary>
@@ -40,6 +53,7 @@ public class FinancePipelineParityTests
     {
         var scenarios = FinanceScenarios.All(ImplementedGroups)
             .Where(s => !KnownDivergences.ContainsKey(s.GetProperty("name").GetString()!))
+            .Where(s => !RetiredByDeviation288.Contains(s.GetProperty("name").GetString()!))
             .ToList();
         scenarios.Count.ShouldBeGreaterThan(40);
 
@@ -98,7 +112,7 @@ public class FinancePipelineParityTests
                 return;
             }
 
-            var expectedReply = result.GetProperty("body").GetProperty("resposta").GetString();
+            var expectedReply = Deviation288Menu.Expected(result.GetProperty("body").GetProperty("resposta").GetString());
             if (reply != expectedReply)
             {
                 failures.Add($"{name}: resposta\n  esperada: {expectedReply}\n  obtida:   {reply}");

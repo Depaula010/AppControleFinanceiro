@@ -144,7 +144,7 @@ public sealed class CheckinQueries(IDbConnectionFactory connections) : ICheckinQ
         ORDER BY DueDate DESC, ed.nome_grupo, ed.descricao
         """;
 
-    private const string OverdueInvoicesSql = """
+    internal const string OverdueInvoicesSql = """
         SELECT f.id AS Id, c.nome_conta AS Name, f.data_vencimento AS DueDate, f.status AS Status, f.conta_id AS AccountId,
                GREATEST(COALESCE(-SUM(CASE WHEN t.tipo_transacao IN ('Despesa', 'Renda') THEN t.valor ELSE 0 END), 0), 0) AS Total
         FROM faturas f

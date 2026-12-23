@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using MeuSecretario.Application.Abstractions;
 using MeuSecretario.Application.Jobs;
 using MeuSecretario.Application.Transactions;
@@ -6,6 +7,7 @@ using MeuSecretario.Infrastructure.Categories;
 using MeuSecretario.Infrastructure.Transactions;
 using MeuSecretario.Application.Whatsapp;
 using MeuSecretario.Domain.Jobs;
+using MeuSecretario.Domain.Whatsapp;
 using MeuSecretario.Infrastructure.Jobs;
 using MeuSecretario.Infrastructure.Whatsapp;
 using MeuSecretario.IntegrationTests.Automation;
@@ -62,7 +64,7 @@ public class FixedBillsEndpointTests(PostgresFixture postgres) : IAsyncLifetime,
             new IntentRouter(
                 [
                     new FixedBillsIntent(reader, clock), new AllBillsIntent(reader), new DueTodayIntent(reader, clock),
-                    new DueTomorrowIntent(reader, clock), new DueWeekIntent(reader, clock), new OverdueIntent(_checkin, clock),
+                    new DueTomorrowIntent(reader, clock), new DueWeekIntent(reader, clock), new OverdueIntent(reader, clock),
                 ],
                 new NoDiagnostics()));
     }
@@ -87,13 +89,16 @@ public class FixedBillsEndpointTests(PostgresFixture postgres) : IAsyncLifetime,
     public async Task FixedBills_AreListedForTheMonth()
     {
         await _env.InsertScheduleAsync(_user, _account, "Aluguel", day: 5, amount: 1500m);
+        await _env.InsertScheduleAsync(_user, _account, "Luz", day: 3, amount: 100m);
+        await _env.Data.InsertTransactionAsync(_user, _account, valor: -100m, data: "2026-10-03", descricao: "Luz");
         _llm.Then("""{"intent": "Consulta Contas Fixas"}""");
 
-        var reply = await SendAsync("minhas contas fixas");
+        var reply = await SendAsync("minhas despesas fixas");
 
-        reply.ShouldStartWith("📋 *CONTAS FIXAS PENDENTES - OUTUBRO/2026* 📋");
-        reply.ShouldContain("1. Aluguel\n   💰 R$ 1.500,00\n   📊 ");
-        reply.ShouldContain("\n   🔴 ATRASADO\n");
+        reply.ShouldStartWith("📋 *DESPESAS FIXAS - OUTUBRO/2026* 📋");
+        reply.ShouldContain("⏳ *PENDENTES*\n\n1. Aluguel\n   💰 R$ 1.500,00\n   🔴 ATRASADO (venceu 05/10)");
+        reply.ShouldContain("✅ *PAGAS*\n\n1. Luz\n   💰 R$ 100,00");
+        reply.ShouldEndWith("💸 Total previsto: R$ 1.600,00\n⏳ Falta pagar (previsto): R$ 1.500,00");
     }
 
     [Fact]
@@ -145,15 +150,19 @@ public class FixedBillsEndpointTests(PostgresFixture postgres) : IAsyncLifetime,
 
     [Fact]
     [Trait("AC", "012-403")]
-    public async Task Overdue_ShowsTheCheckinSnapshotInReadOnlyMode()
+    public async Task Overdue_ShowsWhatIsAtLeastOneDayLate_Deviation288()
     {
-        await _env.InsertScheduleAsync(_user, _account, "Aluguel", day: Today.Day, amount: 1500m);
+        await _env.InsertScheduleAsync(_user, _account, "Aluguel", day: Today.Day - 1, amount: 1500m);
+        await _env.InsertScheduleAsync(_user, _account, "De hoje", day: Today.Day, amount: 10m);
+        await _env.Data.InsertTransactionAsync(_user, _account, valor: -10m, data: "2026-09-25", descricao: "Aluguel");
+        await _env.Data.InsertTransactionAsync(_user, _account, valor: -10m, data: "2026-09-25", descricao: "De hoje");
         _llm.Then("""{"intent": "Contas Atrasadas"}""");
 
-        var reply = await SendAsync("tenho conta atrasada");
+        var reply = await SendAsync("despesas atrasadas");
 
-        reply.ShouldStartWith("📊 *RESUMO FINANCEIRO* 📊");
-        reply.ShouldContain("Aluguel - R$ 1.500,00 (Nubank) - Vence hoje");
+        reply.ShouldStartWith("🔴 *DESPESAS ATRASADAS* 🔴");
+        reply.ShouldContain("• Aluguel - R$ 1.500,00\n  Venceu em 06/10/2026 (1 dia)");
+        reply.ShouldNotContain("De hoje");
         _cache.Values.Keys.ShouldNotContain(key => key.StartsWith("nightly_checkin", StringComparison.Ordinal));
     }
 
@@ -163,7 +172,7 @@ public class FixedBillsEndpointTests(PostgresFixture postgres) : IAsyncLifetime,
     {
         _llm.Then("""{"intent": "Contas Atrasadas"}""");
 
-        (await SendAsync("contas atrasadas")).ShouldBe("✅ Você não tem contas atrasadas! Tudo em dia! 🎉");
+        (await SendAsync("contas atrasadas")).ShouldBe("✅ Você não tem despesas atrasadas! Tudo em dia! 🎉");
     }
 
     [Fact]
@@ -271,6 +280,28 @@ public class FixedBillsEndpointTests(PostgresFixture postgres) : IAsyncLifetime,
         {
             names.ShouldContain(name);
         }
+
+        foreach (var removed in new[] { "Listar Contas", "Ajustar Saldo Inicial", "Consulta Categoria Específica", "Consulta Detalhes Reserva" })
+        {
+            names.ShouldNotContain(removed);
+        }
+    }
+
+    /// <summary>Guarda: o que o prompt oferece ao modelo e o que a API sabe atender são o mesmo conjunto de nomes.</summary>
+    [Fact]
+    [Trait("AC", "012-016")]
+    public void IntentPrompt_NamesExactlyTheRegisteredIntents_Deviation288()
+    {
+        using var scope = postgres.Api.Services.CreateScope();
+        var registered = scope.ServiceProvider.GetServices<IWhatsAppIntent>().Select(i => i.Name).ToList();
+        var prompt = WhatsAppPrompts.Intent("x");
+        var listed = Regex.Matches(prompt[..prompt.IndexOf("Responda APENAS", StringComparison.Ordinal)], "^\\s*- \"([^\"]+)\" →", RegexOptions.Multiline)
+            .Select(m => m.Groups[1].Value)
+            .ToList();
+        var examples = Regex.Matches(prompt, "\\{\"intent\": \"([^\".]+)\"\\}").Select(m => m.Groups[1].Value);
+
+        listed.Order(StringComparer.Ordinal).ShouldBe(registered.Order(StringComparer.Ordinal));
+        examples.Except(listed).ShouldBeEmpty();
     }
 
     private sealed class FixedClock(DateOnly today) : IClock

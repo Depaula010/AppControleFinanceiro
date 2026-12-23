@@ -79,6 +79,16 @@ public class WebhookDeduplicatorTests
         await deduplicator.ReleaseAsync(Number, "ABC123", CancellationToken.None);
     }
 
+    [Fact]
+    public async Task WhenTheCacheAnswersTheNeutralValue_TheMessageIsProcessed()
+    {
+        // Desvio 289: o RedisCache não lança com o Redis fora; devolve false.
+        _cache.Unavailable = true;
+
+        (await _deduplicator.IsDuplicateAsync(Number, "ABC123", CancellationToken.None)).ShouldBeFalse();
+        (await _deduplicator.IsDuplicateAsync(Number, "ABC123", CancellationToken.None)).ShouldBeFalse();
+    }
+
     [Theory]
     [InlineData("ok", true)]
     [InlineData("3EB0C767D26A1B2C4F5E", true)]

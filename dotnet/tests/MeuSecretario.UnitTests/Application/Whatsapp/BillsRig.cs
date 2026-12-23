@@ -57,28 +57,17 @@ internal sealed class ScriptedFixedBillsReader(JsonElement config, List<string> 
         }
     }
 
-    public Task<IReadOnlyList<PendingBill>> ListPendingAsync(int userId, DateOnly firstDay, DateOnly lastDay, int month, CancellationToken cancellationToken)
-    {
-        calls.Add($"pendentes:{ScenarioJson.Iso(firstDay)}:{ScenarioJson.Iso(lastDay)}:{month}");
-        Fail("pendentes");
+    // Desvio 288: os cenários destas consultas saíram da paridade; o comportamento novo é testado contra o banco.
+    public Task<IReadOnlyList<FixedExpense>> ListFixedExpensesAsync(int userId, DateOnly firstDay, DateOnly lastDay, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
 
-        // O SQL de verdade só devolve o que não tem lançamento no mês; o roteiro traz também as já executadas.
-        return Task.FromResult<IReadOnlyList<PendingBill>>([.. ScenarioJson.Items(config, "pending_rows")
-            .Where(r => (ScenarioJson.Number(r, "ja_executado") ?? 0) == 0)
-            .Select(r => new PendingBill(
-                r.GetProperty("descricao").GetString()!, (double)(ScenarioJson.Money(r.GetProperty("valor_previsto")) ?? 0m), r.GetProperty("categoria").GetString()!,
-                r.GetProperty("dia_execucao").GetInt32(), r.GetProperty("tipo_conta").GetString()!, r.GetProperty("nome_grupo").GetString()!))]);
-    }
+    public Task<IReadOnlyList<CatalogBill>> ListCatalogAsync(int userId, CancellationToken cancellationToken) => throw new NotSupportedException();
 
-    public Task<IReadOnlyList<CatalogBill>> ListCatalogAsync(int userId, CancellationToken cancellationToken)
-    {
-        calls.Add("catalogo");
-        Fail("catalogo");
-        return Task.FromResult<IReadOnlyList<CatalogBill>>([.. ScenarioJson.Items(config, "catalog_rows").Select(r => new CatalogBill(
-            r.GetProperty("descricao").GetString()!, (double)(ScenarioJson.Money(r.GetProperty("valor_previsto")) ?? 0m), r.GetProperty("dia_execucao").GetInt32(),
-            ScenarioJson.Number(r, "mes_execucao"), ScenarioJson.Text(r, "periodicidade"), r.GetProperty("categoria").GetString()!,
-            r.GetProperty("tipo_conta").GetString()!, r.GetProperty("nome_grupo").GetString()!))]);
-    }
+    public Task<IReadOnlyList<OverdueBill>> ListOverdueBillsAsync(int userId, DateOnly today, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public Task<IReadOnlyList<DueInvoice>> ListOverdueInvoicesAsync(int userId, DateOnly today, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
 
     public Task<IReadOnlyList<DueBill>> ListDueBillsAsync(int userId, DateOnly first, DateOnly last, CancellationToken cancellationToken)
     {
@@ -111,40 +100,6 @@ internal sealed class ScriptedFixedBillsReader(JsonElement config, List<string> 
         return Task.FromResult<IReadOnlyList<DueInvoice>>([.. ScenarioJson.Items(config, "due_invoices").Select(i => new DueInvoice(
             i.GetProperty("nome_conta").GetString()!, ScenarioJson.Day(i.GetProperty("data_vencimento").GetString()!), ScenarioJson.Money(i.GetProperty("valor_fatura")) ?? 0m))]);
     }
-}
-
-/// <summary>Snapshot do check-in roteirizado (as quatro consultas do Flask viram uma chamada, rotulada como a primeira).</summary>
-internal sealed class ScriptedCheckinQueries(JsonElement config, List<string> calls) : ICheckinQueries
-{
-    public Task<CheckinSnapshot> GetSnapshotAsync(int userId, DateOnly today, CancellationToken cancellationToken)
-    {
-        calls.Add("checkin.snapshot");
-        if (ScenarioJson.Text(config, "db_fail") == "snapshot")
-        {
-            throw new InvalidOperationException("banco indisponivel");
-        }
-
-        var snapshot = config.TryGetProperty("snapshot", out var s) ? s : default;
-        var pending = ScenarioJson.Items(snapshot, "pending_bills").Select(Bill).ToList();
-        var overdue = ScenarioJson.Items(snapshot, "overdue_bills").Select(Bill);
-        return Task.FromResult(new CheckinSnapshot(
-            pending,
-            CheckinRules.Deduplicate(pending, overdue),
-            [.. ScenarioJson.Items(snapshot, "overdue_invoices").Select(i => new OverdueInvoice(
-                i.GetProperty("id").GetInt32(), i.GetProperty("cartao").GetString()!, ScenarioJson.Day(i.GetProperty("data_vencimento").GetString()!),
-                i.GetProperty("status").GetString()!, i.GetProperty("valor_total").GetDecimal()))],
-            [.. ScenarioJson.Items(snapshot, "invoices_due_today").Select(i => new DueTodayInvoice(
-                i.GetProperty("id").GetInt32(), i.GetProperty("nome_conta").GetString()!, ScenarioJson.Day(i.GetProperty("data_vencimento").GetString()!),
-                i.GetProperty("status").GetString()!, i.GetProperty("valor_total").GetDecimal()))]));
-    }
-
-    private static CheckinBill Bill(JsonElement r) => new(
-        r.GetProperty("id").GetInt32(), r.GetProperty("descricao").GetString()!, ScenarioJson.Money(r.GetProperty("valor_previsto")),
-        r.GetProperty("dia_execucao").GetInt32(), r.GetProperty("conta_id").GetInt32(), r.GetProperty("subcategoria_id").GetInt32(),
-        r.GetProperty("usuario_id").GetInt32(), r.GetProperty("nome_conta").GetString()!, r.GetProperty("tipo_conta").GetString()!,
-        r.GetProperty("categoria").GetString()!, r.GetProperty("nome_macro").GetString()!, r.GetProperty("nome_grupo").GetString()!,
-        r.GetProperty("tipo_agendamento").GetString()!, ScenarioJson.Number(r, "parcelas_executadas"), ScenarioJson.Number(r, "total_parcelas"),
-        ScenarioJson.Text(r, "data_vencimento_real") is { } due ? ScenarioJson.Day(due) : null);
 }
 
 /// <summary>Rotinas de execução que só registram o pedido, com os mesmos rótulos do <c>create_transaction</c> do harness.</summary>
@@ -189,7 +144,6 @@ internal sealed class BillsRig
         var reader = new ScriptedFixedBillsReader(scenarioConfig, Calls);
         Executor = new RecordingExecutor(scenarioConfig, Calls);
         var session = new CheckinSessionState(Cache);
-        var nightly = new NightlyCheckinService(new ScriptedCheckinQueries(scenarioConfig, Calls), Cache, clock);
 
         var steps = new List<IWhatsAppStep>
         {
@@ -203,7 +157,7 @@ internal sealed class BillsRig
             new DueTodayIntent(reader, clock),
             new DueTomorrowIntent(reader, clock),
             new DueWeekIntent(reader, clock),
-            new OverdueIntent(nightly, clock),
+            new OverdueIntent(reader, clock),
         };
 
         UseCase = new HandleWhatsAppMessage(new FakeUsers(userExists, Calls), steps, new IntentClassifier(Llm), new IntentRouter(intents, new NullDiagnostics()));

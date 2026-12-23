@@ -40,9 +40,12 @@ public class FixedBillsReaderTests(PostgresFixture postgres) : IAsyncLifetime, I
         ORDER BY s.id LIMIT 1
         """);
 
+    private Task<IReadOnlyList<FixedExpense>> FixedAsync(DateOnly first, DateOnly last) =>
+        _reader.ListFixedExpensesAsync(_user, first, last, CancellationToken.None);
+
     [Fact]
     [Trait("AC", "012-401")]
-    public async Task Pending_ListsActiveFixedAndVariable_NotPaidByDescriptionInTheMonth_OrderedByDay()
+    public async Task FixedExpenses_PaidAndPending_WithoutInstallmentsOrIncomes_Deviation288()
     {
         var card = await _env.Data.InsertCardAsync(_user, "Inter", 10, 17);
         await _env.InsertScheduleAsync(_user, _account, "Luz", day: 20);
@@ -50,41 +53,123 @@ public class FixedBillsReaderTests(PostgresFixture postgres) : IAsyncLifetime, I
         await _env.InsertScheduleAsync(_user, card, "Netflix", day: 12, amount: 55.9m);
         await _env.InsertScheduleAsync(_user, _account, "Salário", day: 5, amount: 5000m, subcategoryId: await IncomeSubcategoryAsync());
         await _env.InsertScheduleAsync(_user, _account, "Água", type: "LEMBRETE_VARIAVEL", day: 8, amount: null);
-        await _env.InsertScheduleAsync(_user, _account, "Já pago", day: 3);
-        await _env.InsertScheduleAsync(_user, _account, "Do mês passado", day: 4);
         await _env.InsertScheduleAsync(_user, _account, "Parcelado", type: "PARCELADO", total: 3, executed: 1, day: 6);
-        await _env.InsertScheduleAsync(_user, _account, "Quitado", type: "PARCELADO", total: 3, executed: 3, day: 6);
         await _env.InsertScheduleAsync(_user, _account, "Inativo", day: 7, active: false);
+        await _env.InsertScheduleAsync(_user, _account, "IPTU", periodicity: "ANUAL", month: 3, day: 10);
         await _env.InsertScheduleAsync(_other, await _env.Data.InsertAccountAsync(_other, "Dela"), "Alheio", day: 9);
-        await _env.Data.InsertTransactionAsync(_user, _account, valor: -10m, data: "2026-10-03", descricao: "Já pago");
-        await _env.Data.InsertTransactionAsync(_user, _account, valor: -10m, data: "2026-09-04", descricao: "Do mês passado");
-        await _env.Data.InsertTransactionAsync(_other, await _env.Data.InsertAccountAsync(_other, "Outra"), valor: -10m, data: "2026-10-02", descricao: "Luz");
+        await _env.Data.InsertTransactionAsync(_user, _account, valor: -10m, data: "2026-10-08", descricao: "Água");
 
-        var bills = await _reader.ListPendingAsync(_user, October1, October31, 10, CancellationToken.None);
+        var expenses = await FixedAsync(October1, October31);
 
-        bills.Select(b => (b.Description, b.Day)).ShouldBe(
-            [("Do mês passado", 4), ("Aluguel", 5), ("Salário", 5), ("Parcelado", 6), ("Água", 8), ("Netflix", 12), ("Luz", 20)]);
-        // Desvio 270: o parcelado com parcela restante entra (o quitado não), com o contador para a parcela da vez.
-        bills.Single(b => b.Description == "Parcelado").ShouldSatisfyAllConditions(
-            b => b.TotalInstallments.ShouldBe(3), b => b.ExecutedInstallments.ShouldBe(1));
-        bills.Single(b => b.Description == "Netflix").AccountType.ShouldBe("Cartão de Crédito");
-        bills.Single(b => b.Description == "Salário").GroupName.ShouldBe("Renda");
-        bills.Single(b => b.Description == "Água").Amount.ShouldBe(0d);
+        expenses.Select(e => (e.Description, e.DueDate?.Day, e.Paid)).ShouldBe(
+            [
+                ("Aluguel", 5, false), ("Netflix", 12, false), ("Luz", 20, false),
+                ("Água", (int?)null, true), ("IPTU", (int?)null, false),
+            ]);
+        expenses.Single(e => e.Description == "Netflix").AccountType.ShouldBe("Cartão de Crédito");
+        expenses.Single(e => e.Description == "IPTU").Month.ShouldBe(3);
+        expenses.Single(e => e.Description == "Água").Amount.ShouldBeNull();
     }
 
     [Fact]
     [Trait("AC", "012-401")]
-    public async Task Pending_OnlyDescriptionsOfTheMonthCount_AndAnnualsOnlyInTheirMonth()
+    public async Task FixedExpenses_WeeklyPaidStaysPendingWhileThereIsAnotherOccurrence_Deviation288()
     {
-        await _env.InsertScheduleAsync(_user, _account, "Do mês passado", day: 4);
-        await _env.InsertScheduleAsync(_user, _account, "IPTU", periodicity: "ANUAL", month: 3, day: 10);
-        await _env.InsertScheduleAsync(_user, _account, "Seguro", periodicity: "ANUAL", month: 10, day: 11);
-        await _env.Data.InsertTransactionAsync(_user, _account, valor: -10m, data: "2026-09-04", descricao: "Do mês passado");
-        await _env.Data.InsertTransactionAsync(_user, _account, valor: -10m, data: "2026-11-01", descricao: "Seguro");
+        var weekly = await _env.InsertScheduleAsync(_user, _account, "Feira", periodicity: "SEMANAL", day: 1);
+        await _env.Data.ExecuteAsync("UPDATE agendamentos SET data_inicio = DATE '2026-10-03' WHERE id = @weekly", new { weekly });
 
-        var bills = await _reader.ListPendingAsync(_user, October1, October31, 10, CancellationToken.None);
+        (await FixedAsync(October1, October31)).Select(e => (e.DueDate, e.Paid)).ShouldBe([(new DateOnly(2026, 10, 3), false)]);
 
-        bills.Select(b => b.Description).ShouldBe(["Do mês passado", "Seguro"]);
+        var first = await _env.Data.InsertTransactionAsync(_user, _account, valor: -10m, data: "2026-10-03", descricao: "Feira");
+        await _env.Data.ExecuteAsync("UPDATE transacoes SET agendamento_id = @weekly, competencia = DATE '2026-10-03' WHERE id = @first", new { weekly, first });
+
+        // Já houve pagamento no mês, mas o de 10/10 ainda está pendente.
+        (await FixedAsync(October1, October31)).Select(e => (e.DueDate, e.Paid)).ShouldBe([(new DateOnly(2026, 10, 10), true)]);
+
+        var last = await _env.Data.InsertTransactionAsync(_user, _account, valor: -10m, data: "2026-10-31", descricao: "Feira");
+        await _env.Data.ExecuteAsync("UPDATE transacoes SET agendamento_id = @weekly, competencia = DATE '2026-10-31' WHERE id = @last", new { weekly, last });
+
+        (await FixedAsync(October1, October31)).Select(e => (e.DueDate, e.Paid)).ShouldBe([((DateOnly?)null, true)]);
+    }
+
+    private async Task<(string, DateOnly)[]> OverdueAsync(DateOnly today) =>
+        [.. (await _reader.ListOverdueBillsAsync(_user, today, CancellationToken.None)).Select(b => (b.Description, b.DueDate))];
+
+    [Fact]
+    [Trait("AC", "012-403")]
+    public async Task OverdueBills_FromOneDayLate_WithoutIncomesCardsOrPaid_Deviation288()
+    {
+        var card = await _env.Data.InsertCardAsync(_user, "Inter", 10, 17);
+        await _env.InsertScheduleAsync(_user, _account, "Ontem", day: 6);
+        await _env.InsertScheduleAsync(_user, _account, "Hoje", day: 7);
+        await _env.InsertScheduleAsync(_user, _account, "Cinco dias", day: 2);
+        await _env.InsertScheduleAsync(_user, _account, "Vinte dias", day: 17, type: "LEMBRETE_VARIAVEL", amount: null);
+        await _env.InsertScheduleAsync(_user, _account, "Salário", day: 6, subcategoryId: await IncomeSubcategoryAsync());
+        await _env.InsertScheduleAsync(_user, card, "No cartão", day: 6);
+        await _env.InsertScheduleAsync(_user, _account, "Paga", day: 6);
+        await _env.Data.InsertTransactionAsync(_user, _account, valor: -10m, data: "2026-10-06", descricao: "Paga");
+        foreach (var name in new[] { "Ontem", "Cinco dias", "Hoje", "Salário", "No cartão" })
+        {
+            await _env.Data.InsertTransactionAsync(_user, _account, valor: -10m, data: "2026-09-25", descricao: name);
+        }
+
+        (await OverdueAsync(D1007)).ShouldBe(
+            [("Vinte dias", new DateOnly(2026, 9, 17)), ("Cinco dias", new DateOnly(2026, 10, 2)), ("Ontem", new DateOnly(2026, 10, 6))]);
+    }
+
+    [Fact]
+    [Trait("AC", "012-403")]
+    public async Task OverdueBills_LookBackThirtyDays_Deviation288()
+    {
+        await _env.InsertScheduleAsync(_user, _account, "Dia 23", day: 23);
+        await _env.InsertScheduleAsync(_user, _account, "Anual de novembro", periodicity: "ANUAL", month: 11, day: 30);
+        await _env.InsertScheduleAsync(_user, _account, "Dia 22", day: 22);
+        await _env.Data.InsertTransactionAsync(_user, _account, valor: -10m, data: "2026-12-22", descricao: "Dia 22");
+
+        // Hoje 23/12: o limite é 23/11; 22/11 fica de fora.
+        (await OverdueAsync(new DateOnly(2026, 12, 23))).ShouldBe(
+            [("Dia 23", new DateOnly(2026, 11, 23)), ("Anual de novembro", new DateOnly(2026, 11, 30))]);
+    }
+
+    [Fact]
+    [Trait("AC", "012-403")]
+    public async Task OverdueInvoices_OnlyPastDueWithValue_Deviation288()
+    {
+        var card = await _env.Data.InsertCardAsync(_user, "Inter", 10, 17);
+        var yesterday = await _env.Data.InsertInvoiceAsync(card, "2026-10-06", "2026-09-29");
+        await _env.Data.InsertInvoiceAsync(card, "2026-09-20", "2026-09-13");
+        var today = await _env.Data.InsertInvoiceAsync(card, "2026-10-07", "2026-09-30");
+        await _env.Data.InsertTransactionAsync(_user, card, valor: -100m, faturaId: yesterday, descricao: "Mercado");
+        await _env.Data.InsertTransactionAsync(_user, card, valor: -100m, faturaId: today, descricao: "Cinema");
+
+        var invoices = await _reader.ListOverdueInvoicesAsync(_user, D1007, CancellationToken.None);
+
+        invoices.ShouldBe([new DueInvoice("Inter", new DateOnly(2026, 10, 6), 100m)]);
+    }
+
+    [Fact]
+    [Trait("AC", "012-403")]
+    public async Task OccurrencesBeforeTheStartDate_AreNeitherOverdueNorPending_Deviation288()
+    {
+        // Cadastrada hoje (23/12) com o dia 10 já passado: o primeiro vencimento é 10/01.
+        var today = new DateOnly(2026, 12, 23);
+        var gym = await _env.InsertScheduleAsync(_user, _account, "Academia", day: 10);
+        await _env.Data.ExecuteAsync("UPDATE agendamentos SET data_inicio = DATE '2026-12-23' WHERE id = @gym", new { gym });
+
+        (await OverdueAsync(today)).ShouldBeEmpty();
+        var fixedExpenses = await FixedAsync(new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 31));
+        fixedExpenses.Select(e => (e.Description, e.DueDate, e.Paid)).ShouldBe([("Academia", (DateOnly?)null, false)]);
+    }
+
+    [Fact]
+    [Trait("AC", "012-401")]
+    public async Task FixedExpenses_PaidBeforeTheStartDateStaysPaid_Deviation288()
+    {
+        var gym = await _env.InsertScheduleAsync(_user, _account, "Academia", day: 10);
+        await _env.Data.ExecuteAsync("UPDATE agendamentos SET data_inicio = DATE '2026-10-23' WHERE id = @gym", new { gym });
+        await _env.Data.InsertTransactionAsync(_user, _account, valor: -10m, data: "2026-10-23", descricao: "Academia");
+
+        (await FixedAsync(October1, October31)).Select(e => (e.DueDate, e.Paid)).ShouldBe([((DateOnly?)null, true)]);
     }
 
     [Fact]
@@ -99,6 +184,16 @@ public class FixedBillsReaderTests(PostgresFixture postgres) : IAsyncLifetime, I
         await _env.InsertScheduleAsync(_user, _account, "Parcelado", type: "PARCELADO", total: 3, day: 1);
         await _env.InsertScheduleAsync(_user, _account, "Inativo", day: 1, active: false);
         await _env.InsertScheduleAsync(_other, await _env.Data.InsertAccountAsync(_other, "Dela"), "Alheio");
+        await _env.InsertScheduleAsync(_user, _account, "Salário", day: 5, subcategoryId: await IncomeSubcategoryAsync());
+        var generalIncome = await _env.Data.ScalarAsync<int>(
+            """
+            SELECT s.id FROM subcategoria s
+            JOIN macrocategoria m ON s.macro_id = m.id
+            JOIN grupocategoria g ON m.grupo_id = g.id
+            WHERE g.nome_grupo = 'Geral' AND m.nome_macro = 'Receitas Gerais'
+            ORDER BY s.id LIMIT 1
+            """);
+        await _env.InsertScheduleAsync(_user, _account, "Outra receita", day: 6, subcategoryId: generalIncome);
 
         var catalog = await _reader.ListCatalogAsync(_user, CancellationToken.None);
 
@@ -156,22 +251,6 @@ public class FixedBillsReaderTests(PostgresFixture postgres) : IAsyncLifetime, I
         await _env.Data.ExecuteAsync("UPDATE transacoes SET agendamento_id = @weekly, competencia = DATE '2026-10-10' WHERE id = @paid", new { weekly, paid });
         (await DueNames(D1007, new DateOnly(2026, 10, 14))).ShouldBeEmpty();
         (await DueNames(new DateOnly(2026, 10, 15), new DateOnly(2026, 10, 22))).ShouldBe(["Feira"]);
-    }
-
-    [Fact]
-    [Trait("AC", "012-401")]
-    public async Task Pending_WeeklyBillOverdueStillPends_AndPaidByCompetenceLeaves_Deviation280()
-    {
-        var weekly = await _env.InsertScheduleAsync(_user, _account, "Feira", periodicity: "SEMANAL", day: 1);
-        await _env.Data.ExecuteAsync("UPDATE agendamentos SET data_inicio = DATE '2026-10-03' WHERE id = @weekly", new { weekly });
-
-        (await _reader.ListPendingAsync(_user, October1, October31, 10, CancellationToken.None)).Select(b => (b.Description, b.Day)).ShouldBe([("Feira", 3)]);
-
-        var paid = await _env.Data.InsertTransactionAsync(_user, _account, valor: -10m, data: "2026-10-03", descricao: "Feira");
-        await _env.Data.ExecuteAsync("UPDATE transacoes SET agendamento_id = @weekly, competencia = DATE '2026-10-03' WHERE id = @paid", new { weekly, paid });
-
-        // O próximo vencimento (10/10) é de outubro e segue pendente; pagas todas até o fim do mês, sai da lista.
-        (await _reader.ListPendingAsync(_user, October1, October31, 10, CancellationToken.None)).Select(b => b.Day).ShouldBe([10]);
     }
 
     [Fact]

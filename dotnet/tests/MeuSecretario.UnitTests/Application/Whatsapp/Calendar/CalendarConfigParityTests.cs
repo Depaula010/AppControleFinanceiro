@@ -194,7 +194,7 @@ public class CalendarConfigParityTests
             else
             {
                 var reply = await pipeline.UseCase.ExecuteAsync(new WebhookInput(texto, number, null), CancellationToken.None);
-                reply.ShouldBe(WithoutReasons(result.GetProperty("body").GetProperty("resposta").GetString()!), name);
+                reply.ShouldBe(Deviation288Menu.Expected(WithoutReasons(result.GetProperty("body").GetProperty("resposta").GetString()!)), name);
             }
 
             var cache = pipeline.Rig.Cache;
