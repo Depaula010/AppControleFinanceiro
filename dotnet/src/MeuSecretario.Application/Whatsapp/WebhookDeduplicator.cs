@@ -32,7 +32,9 @@ public sealed class CacheWebhookDeduplicator(ICache cache) : IWebhookDeduplicato
 
         try
         {
-            return !await cache.SetIfNotExistsAsync(key, "1", Window, cancellationToken);
+            // Desvio 289: o ICache não lança com o Redis fora, devolve false nas duas chamadas. Só é repetida se a chave existe.
+            return !await cache.SetIfNotExistsAsync(key, "1", Window, cancellationToken)
+                && await cache.ExistsAsync(key, cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
