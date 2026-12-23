@@ -46,7 +46,7 @@ public class WhatsAppPipelineParityTests
             var body = scenario.GetProperty("body");
             var reply = await rig.SendAsync(body.GetProperty("texto").GetString()!, body.GetProperty("numero_remetente").GetString()!);
 
-            reply.ShouldBe(result.GetProperty("body").GetProperty("resposta").GetString(), name);
+            reply.ShouldBe(Deviation288Menu.Expected(result.GetProperty("body").GetProperty("resposta").GetString()), name);
 
             var expectedCalls = result.GetProperty("calls").EnumerateArray()
                 .Select(c => c.GetString()!)

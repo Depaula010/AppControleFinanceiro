@@ -6,16 +6,16 @@
 • _"qual meu saldo?"_ - Consultar saldo das contas
 • _"quanto gastei hoje/semana/mês?"_ - Gastos por período
 • _"meus potes"_ - Ver limite e gasto dos potes
-• _"todas as minhas contas"_ - Listar TODAS as contas recorrentes (pagas ou não)
-• _"minhas contas fixas"_ - Ver contas ainda não pagas no mês
+• _"minhas despesas fixas"_ - Despesas fixas do mês (pagas e pendentes)
+• _"despesas atrasadas"_ - O que venceu e não foi pago
+• _"todas as minhas despesas"_ - Todas as despesas cadastradas
 • _"paguei água"_ - Quitar conta fixa
 • _"paguei a internet e comprei pizza de 50"_ - Quitar múltiplas (híbrido)
 • _"transferir 100 da carteira para banco"_ - Transferência
 • _"paguei 500 da fatura do nubank"_ - Pagar fatura
 • _"qual valor da fatura?"_ - Consultar valor da fatura
 • _"quanto gastei com comida?"_ - Gasto por categoria
-• _"quais contas tenho?"_ - Listar contas cadastradas
-• _"quanto de reserva?"_ - Reserva de emergência (meses de gasto essencial)
+• _"minha reserva"_ - Reserva de emergência (meses de gasto essencial e contas incluídas)
 • _"tenho conta que vence hoje?"_ - Vencimentos de hoje
 • _"tenho conta que vence amanhã?"_ - Vencimentos de amanhã
 • _"contas que vencem essa semana?"_ - Vencimentos dos próximos 7 dias

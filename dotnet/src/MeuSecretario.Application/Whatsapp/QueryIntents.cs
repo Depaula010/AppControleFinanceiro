@@ -24,9 +24,6 @@ public interface IWhatsAppQueryReader
     /// <summary><c>get_fatura_detalhada</c> (depois do <c>EnsureCurrent</c>).</summary>
     Task<InvoiceDetail?> GetInvoiceDetailAsync(int userId, int cardId, CancellationToken cancellationToken);
 
-    /// <summary><c>update_saldo_inicial</c>: <c>true</c> se alguma linha mudou.</summary>
-    Task<bool> UpdateInitialBalanceAsync(int userId, int accountId, decimal value, CancellationToken cancellationToken);
-
     /// <summary><c>get_category_spending</c> sem o sinal trocado: soma bruta das despesas da categoria no mês de <paramref name="today"/>.</summary>
     Task<double> GetCategorySpendingAsync(int userId, string categoryName, DateOnly today, CancellationToken cancellationToken);
 
@@ -79,24 +76,10 @@ public sealed class BalanceIntent(ILlmClient llm, IAutomationLookups lookups, IW
     }
 }
 
-/// <summary><c>Consulta Reserva</c> (inline; desvio 014: <see cref="IEmergencyReserveService"/>).</summary>
+/// <summary><c>Consulta Reserva</c> (inline; desvio 014: <see cref="IEmergencyReserveService"/>). Desvio 288: resumo e itens numa resposta.</summary>
 public sealed class ReserveIntent(IEmergencyReserveService reserve) : IWhatsAppIntent
 {
     public string Name => "Consulta Reserva";
-
-    public bool Swallows => false;
-
-    public async Task<string> HandleAsync(IntentContext context, CancellationToken cancellationToken)
-    {
-        var status = await reserve.GetStatusAsync(context.User.Id, cancellationToken);
-        return ReserveMessages.Summary(status.MonthlyEquivalent, status.Total, status.Months);
-    }
-}
-
-/// <summary><c>Consulta Detalhes Reserva</c> (inline).</summary>
-public sealed class ReserveDetailsIntent(IEmergencyReserveService reserve) : IWhatsAppIntent
-{
-    public string Name => "Consulta Detalhes Reserva";
 
     public bool Swallows => false;
 
@@ -124,52 +107,6 @@ public sealed class PotsIntent(IWhatsAppQueryReader reader, IClock clock) : IWha
 
     public async Task<string> HandleAsync(IntentContext context, CancellationToken cancellationToken) =>
         PotMessages.Format(await reader.GetPotsAsync(context.User.Id, clock.Today, cancellationToken));
-}
-
-/// <summary><c>Listar Contas</c> (template): contas ativas agrupadas por tipo.</summary>
-public sealed class ListAccountsIntent(IAutomationLookups lookups) : IWhatsAppIntent
-{
-    public string Name => "Listar Contas";
-
-    public bool Swallows => true;
-
-    public async Task<string> HandleAsync(IntentContext context, CancellationToken cancellationToken) =>
-        AccountListMessage.Format(await lookups.ListActiveAccountsAsync(context.User.Id, cancellationToken));
-}
-
-/// <summary><c>Ajustar Saldo Inicial</c> (template): valor por regex, conta contida na mensagem, <c>UPDATE contas.saldo_inicial</c>.</summary>
-public sealed class AdjustBalanceIntent(IAutomationLookups lookups, IWhatsAppQueryReader reader) : IWhatsAppIntent
-{
-    public string Name => "Ajustar Saldo Inicial";
-
-    public bool Swallows => true;
-
-    public async Task<string> HandleAsync(IntentContext context, CancellationToken cancellationToken)
-    {
-        var userId = context.User.Id;
-        var accounts = await lookups.ListActiveAccountsAsync(userId, cancellationToken);
-        var account = AdjustBalance.FindAccount(context.Message, accounts);
-        var value = AdjustBalance.ParseValue(context.Message, account?.Name);
-
-        if (value is null)
-        {
-            return AdjustBalance.MissingValue;
-        }
-
-        if (account is null)
-        {
-            return AdjustBalance.NoAccountFound(accounts);
-        }
-
-        if (!MoneyDecimal.TryFromDouble(value.Value, out var amount))
-        {
-            throw new AutomationFailureException("valor fora do numeric(15,2)");
-        }
-
-        return await reader.UpdateInitialBalanceAsync(userId, account.Id, amount, cancellationToken)
-            ? AdjustBalance.Success(account, value.Value)
-            : AdjustBalance.Failed;
-    }
 }
 
 /// <summary><c>Consulta Valor Fatura</c> (template): fatura resumida ou detalhada de um cartão (ou de todos).</summary>
@@ -217,29 +154,8 @@ public sealed class InvoiceValueIntent(
     }
 }
 
-/// <summary><c>Consulta Categoria Específica</c> (template): gasto da categoria no mês de hoje.</summary>
-public sealed class CategorySpendIntent(ILlmClient llm, IWhatsAppQueryReader reader, IClock clock) : IWhatsAppIntent
-{
-    public string Name => "Consulta Categoria Específica";
-
-    public bool Swallows => true;
-
-    public async Task<string> HandleAsync(IntentContext context, CancellationToken cancellationToken)
-    {
-        var raw = await llm.GenerateTextAsync(new LlmRequest(WhatsAppPrompts.CategoryQuery(context.Message), context.User.Id), cancellationToken);
-        var query = QueryJson.Object(raw);
-        if (QueryJson.Get(query, "nome_categoria") is not { } name || !PyJsonValue.IsTruthy(name))
-        {
-            return CategorySpendMessage.Missing;
-        }
-
-        var category = QueryJson.TextOf(name);
-        var raw2 = await reader.GetCategorySpendingAsync(context.User.Id, category, clock.Today, cancellationToken);
-        return CategorySpendMessage.Format(category, raw2 * -1.0);
-    }
-}
-
-/// <summary><c>Consulta Período</c> (template): despesas de um período, com ou sem filtro de categoria.</summary>
+/// <summary><c>Consulta Período</c> (template): despesas de um período, com ou sem filtro de categoria. Desvio 288: categoria sem
+/// período dito é o gasto da categoria no mês atual (a antiga <c>Consulta Categoria Específica</c>).</summary>
 public sealed class PeriodIntent(ILlmClient llm, IWhatsAppQueryReader reader, IClock clock) : IWhatsAppIntent
 {
     public string Name => "Consulta Período";
@@ -260,6 +176,13 @@ public sealed class PeriodIntent(ILlmClient llm, IWhatsAppQueryReader reader, IC
         }
 
         var category = QueryJson.Get(query, "categoria");
+        if (category is { } only && PyJsonValue.IsTruthy(only) && QueryJson.Get(query, "period_type") is not { ValueKind: JsonValueKind.String })
+        {
+            var categoryName = QueryJson.TextOf(only);
+            var spent = await reader.GetCategorySpendingAsync(userId, categoryName, clock.Today, cancellationToken);
+            return CategorySpendMessage.Format(categoryName, spent * -1.0);
+        }
+
         var (start, end, description) = PeriodQuery.Range(periodType, clock.Today);
         if (category is { } filter && PyJsonValue.IsTruthy(filter))
         {

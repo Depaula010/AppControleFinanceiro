@@ -27,44 +27,69 @@ internal static class FixedBillsFixture
 
 public class FixedBillsDomainTests
 {
+    private static FixedExpense Fixed(
+        string description, decimal? amount, DateOnly? due = null, bool paid = false, int? month = null, string account = "Conta Corrente") =>
+        new(description, amount, due, paid, month, account);
+
     [Fact]
     [Trait("AC", "012-401")]
-    public void PendingBills_MatchTheFlaskText()
+    public void Fixed_ShowsPendingPaidAndNotDue_WithStatusByDateAndDecimalTotals_Deviation288()
     {
-        var cases = FixedBillsFixture.Cases("pending");
-        cases.Count.ShouldBeGreaterThan(20);
-        foreach (var c in cases)
-        {
-            var bills = c.GetProperty("rows").EnumerateArray().Select(r => new PendingBill(
-                r.GetProperty("descricao").GetString()!, (double)(FixedBillsFixture.Money(r.GetProperty("valor")) ?? 0m), r.GetProperty("categoria").GetString()!,
-                r.GetProperty("dia").GetInt32(), r.GetProperty("tipo_conta").GetString()!, r.GetProperty("nome_grupo").GetString()!)).ToList();
-            var today = FixedBillsFixture.Date(c.GetProperty("today").GetString()!);
+        var today = new DateOnly(2026, 10, 7);
 
-            FixedBillsMessages.Pending(bills, today).ShouldBe(c.GetProperty("text").GetString(), $"{c.GetProperty("label").GetString()} em {today:yyyy-MM-dd}");
-        }
+        var text = FixedBillsMessages.Fixed(
+        [
+            Fixed("Aluguel", 1500m, new DateOnly(2026, 10, 5)),
+            Fixed("Água", null, new DateOnly(2026, 10, 7)),
+            Fixed("Luz", 0.14m, new DateOnly(2026, 10, 8)),
+            Fixed("Gás", 0.10m, new DateOnly(2026, 10, 9)),
+            Fixed("Internet", 99.9m, new DateOnly(2026, 10, 20)),
+            Fixed("Netflix", 55.9m, new DateOnly(2026, 10, 3), account: "Cartão de Crédito"),
+            Fixed("Academia", 80m, paid: true),
+            Fixed("IPTU", 900m, month: 3),
+        ], today);
+
+        text.ShouldBe(
+            "📋 *DESPESAS FIXAS - OUTUBRO/2026* 📋\n\n"
+            + "⏳ *PENDENTES*\n\n"
+            + "1. Aluguel\n   💰 R$ 1.500,00\n   🔴 ATRASADO (venceu 05/10)\n\n"
+            + "2. Água\n   💰 valor variável\n   ⚠️ VENCE HOJE\n\n"
+            + "3. Luz\n   💰 R$ 0,14\n   🟡 Vence em 1 dia\n\n"
+            + "4. Gás\n   💰 R$ 0,10\n   🟡 Vence em 2 dias\n\n"
+            + "5. Internet\n   💰 R$ 99,90\n   🟢 Vence 20/10\n\n"
+            + "6. Netflix\n   💰 R$ 55,90\n   💳 Na fatura (03/10)\n\n"
+            + "✅ *PAGAS*\n\n"
+            + "1. Academia\n   💰 R$ 80,00\n\n"
+            + "📆 *SEM VENCIMENTO NESTE MÊS*\n\n"
+            + "1. IPTU\n   💰 R$ 900,00\n   Vence em Março\n\n"
+            + "━━━━━━━━━━━━━━━━━━━━\n"
+            + "💸 Total previsto: R$ 1.736,04\n"
+            + "⏳ Falta pagar (previsto): R$ 1.656,04");
     }
 
     [Fact]
     [Trait("AC", "012-401")]
-    public void Catalog_MatchesTheFlaskText()
+    public void Fixed_Nothing_Deviation288() =>
+        FixedBillsMessages.Fixed([], new DateOnly(2026, 10, 7)).ShouldBe("📋 Você não tem despesas fixas cadastradas.");
+
+    [Fact]
+    [Trait("AC", "012-401")]
+    public void Catalog_ListsOnlyExpenses_IncludingDaily_Deviation288()
     {
-        var cases = FixedBillsFixture.Cases("catalog");
-        cases.Count.ShouldBeGreaterThan(5);
-        foreach (var c in cases)
-        {
-            var bills = c.GetProperty("rows").EnumerateArray().Select(r => new CatalogBill(
-                r.GetProperty("descricao").GetString()!, (double)(FixedBillsFixture.Money(r.GetProperty("valor")) ?? 0m), r.GetProperty("dia").GetInt32(),
-                r.GetProperty("mes").ValueKind == JsonValueKind.Null ? null : r.GetProperty("mes").GetInt32(),
-                r.GetProperty("periodicidade").GetString(), r.GetProperty("categoria").GetString()!,
-                r.GetProperty("tipo_conta").GetString()!, r.GetProperty("nome_grupo").GetString()!)).ToList();
+        var text = FixedBillsMessages.Catalog(
+        [
+            new CatalogBill("Café", 5, 1, null, "DIARIA", "Alimentação", "Conta Corrente", "Despesa"),
+            new CatalogBill("Netflix", 55.9, 12, null, "MENSAL", "Lazer", "Cartão de Crédito", "Despesa"),
+        ]);
 
-            // Desvio 285: o total mensal usa o fator quinzenal 26/12 (o Flask usava 2,16); a linha do total é conferida à parte.
-            StripTotal(FixedBillsMessages.Catalog(bills)).ShouldBe(StripTotal(c.GetProperty("text").GetString()!), c.GetProperty("label").GetString());
-        }
+        text.ShouldStartWith("📋 *TODAS AS SUAS DESPESAS* 📋\n\n*⏰ DIÁRIA*\n");
+        text.ShouldContain("  • Café\n    R$ 5,00 · todo dia\n");
+        text.ShouldContain("💳 *Cartão de Crédito:*\n  • Netflix\n");
+        text.ShouldNotContain("Receitas");
+        // 5 x 30 + 55,90
+        text.ShouldContain("Total despesas mensais: R$ 205,90");
+        FixedBillsMessages.Catalog([]).ShouldBe("📋 Você não tem despesas cadastradas.");
     }
-
-    private static string StripTotal(string text) =>
-        System.Text.RegularExpressions.Regex.Replace(text, @"💸 Total despesas mensais: R\$ [\d.,]+", "💸 Total despesas mensais: X");
 
     [Fact]
     [Trait("AC", "012-401")]
@@ -110,41 +135,29 @@ public class FixedBillsDomainTests
 
     [Fact]
     [Trait("AC", "012-403")]
-    public void Overdue_EmptySnapshot_IsTheCheerfulSentence()
-    {
-        CheckinSnapshotMessage.Format(new CheckinSnapshot([], [], [], []), new DateOnly(2026, 10, 7))
-            .ShouldBe("✅ Você não tem contas atrasadas! Tudo em dia! 🎉");
-    }
+    public void Overdue_Nothing_IsTheCheerfulSentence_Deviation288() =>
+        OverdueMessage.Format([], [], new DateOnly(2026, 10, 7)).ShouldBe("✅ Você não tem despesas atrasadas! Tudo em dia! 🎉");
 
     [Fact]
     [Trait("AC", "012-403")]
-    public void Overdue_OnlyCardExpenses_FallsBackToTheCheerfulSentence()
+    public void Overdue_ListsBillsAndInvoices_WithDaysLateAndTotal_Deviation288()
     {
-        // Despesa de cartão que não vence hoje não aparece em lugar nenhum: o formatador devolve vazio.
-        var bill = Bill(day: 20, accountType: "Cartão de Crédito", group: "Despesa");
-        CheckinSnapshotMessage.Format(new CheckinSnapshot([bill], [], [], []), new DateOnly(2026, 10, 25))
-            .ShouldBe("✅ Você não tem contas atrasadas! Tudo em dia! 🎉");
-    }
+        var text = OverdueMessage.Format(
+            [
+                new OverdueBill("Celular", 150m, new DateOnly(2026, 10, 2), TotalInstallments: 3, ExecutedInstallments: 1),
+                new OverdueBill("Água", null, new DateOnly(2026, 10, 6)),
+            ],
+            [new DueInvoice("Inter", new DateOnly(2026, 10, 1), 100m)],
+            new DateOnly(2026, 10, 7));
 
-    [Fact]
-    [Trait("AC", "012-403")]
-    public void Overdue_WithBills_UsesTheReadOnlyTitle()
-    {
-        var text = CheckinSnapshotMessage.Format(new CheckinSnapshot([Bill(day: 7)], [], [], []), new DateOnly(2026, 10, 7));
-        text.ShouldStartWith("📊 *RESUMO FINANCEIRO* 📊\n\n");
-        text.ShouldContain("Aluguel - R$ 1.500,00 (Nubank) - Vence hoje");
-        text.ShouldEndWith("_💡 Para confirmar pagamentos, aguarde o check-in noturno automático._");
-    }
-
-    [Fact]
-    [Trait("AC", "012-403")]
-    public void Overdue_WithAnOverdueInvoice_ListsTheCardName_Deviation130()
-    {
-        var invoice = new OverdueInvoice(1, "Inter", new DateOnly(2026, 10, 1), "Aberta", 100m);
-
-        var text = CheckinSnapshotMessage.Format(new CheckinSnapshot([], [], [invoice], []), new DateOnly(2026, 10, 7));
-
-        text.ShouldContain("🔴 *FATURAS VENCIDAS:*\n• Inter - R$ 100,00 - Venceu em 01/10/2026");
+        text.ShouldBe(
+            "🔴 *DESPESAS ATRASADAS* 🔴\n\n"
+            + "*💰 Despesas:*\n"
+            + "• Celular (2/3) - R$ 150,00\n  Venceu em 02/10/2026 (5 dias)\n"
+            + "• Água - valor variável\n  Venceu em 06/10/2026 (1 dia)\n\n"
+            + "*💳 Faturas:*\n"
+            + "• Inter - R$ 100,00\n  Venceu em 01/10/2026 (6 dias)\n\n"
+            + "*Total:* R$ 250,00");
     }
 
     private static readonly HashSet<string> Deviation210Messages = new(StringComparer.Ordinal) { "assim", "okay", "ok não", "não ok" };
@@ -255,7 +268,4 @@ public class FixedBillsDomainTests
     [Trait("AC", "012-404")]
     public void CheckinReplyParser_PartialIsDistinctAndAscending(string message, int total, int[] expected) =>
         CheckinReplyParser.Parse(message, total).Indices.ShouldBe(expected);
-
-    private static CheckinBill Bill(int day, string accountType = "Conta Corrente", string group = "Despesa") =>
-        new(1, "Aluguel", 1500m, day, 1, 10, 7, "Nubank", accountType, "Moradia", "Moradia", group, "FIXO", null, null, null);
 }

@@ -88,3 +88,7 @@ Retomada: o que está `[x]` está commitado; a próxima sub-entrega começa na p
 - [ ] **T44 — Desvios e spec.** Criar `parity-deviations/150` a `161` (estado `proposto`), atualizar `README` (só linhas no fim; marcar 014, 026, 039, 062, 063: parte 012 implementada), spec atualizada para `implementada`, relatório com arquivos compartilhados tocados.
 
 Definição de pronto: `constitution.md` §10.
+
+## Desvio 288, 2026-12-23
+
+- [x] **T46 — Intenções de consulta enxutas** (AC-012-302, 307, 401, 403; 304 e 305 retirados): prompts, leituras, textos, remoção de quatro intenções, `despesa`/`reserva` como palavras de escape, testes e spec.

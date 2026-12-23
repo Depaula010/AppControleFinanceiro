@@ -410,12 +410,6 @@ internal sealed class WorldQueryReader(FinanceWorld world) : IWhatsAppQueryReade
                 t.GetProperty("tipo_agendamento").GetString(), t.GetProperty("parcela_info").GetString()))]));
     }
 
-    public Task<bool> UpdateInitialBalanceAsync(int userId, int accountId, decimal value, CancellationToken cancellationToken)
-    {
-        world.Call("finance_service.update_saldo_inicial");
-        return Task.FromResult(world.Returned("finance_service.update_saldo_inicial") is { ValueKind: JsonValueKind.True });
-    }
-
     public Task<double> GetCategorySpendingAsync(int userId, string categoryName, DateOnly today, CancellationToken cancellationToken)
     {
         world.Call("finance_service.get_category_spending");
@@ -506,12 +500,8 @@ internal sealed class FinanceRig
             new InvoicePaymentIntent(Llm, lookups, reader, posting, clock),
             new BalanceIntent(Llm, lookups, reader, queries),
             new ReserveIntent(reserve),
-            new ReserveDetailsIntent(reserve),
             new PotsIntent(queries, clock),
-            new ListAccountsIntent(lookups),
-            new AdjustBalanceIntent(lookups, queries),
             new InvoiceValueIntent(Llm, lookups, reader, new NoopInvoices(), queries),
-            new CategorySpendIntent(Llm, queries, clock),
             new PeriodIntent(Llm, queries, clock),
         };
 

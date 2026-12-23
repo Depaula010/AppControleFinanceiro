@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using System.Text.RegularExpressions;
 using MeuSecretario.Domain.Automation;
 
 namespace MeuSecretario.Domain.Whatsapp;
@@ -22,7 +21,7 @@ public sealed record PeriodExpense(string Description, double Value, string Cate
 
 public sealed record CategoryExpense(string Description, double Value, DateOnly Date);
 
-/// <summary>Ícone do tipo de conta, o mesmo em saldos, lista de contas e ajuste de saldo.</summary>
+/// <summary>Ícone do tipo de conta, dos saldos.</summary>
 public static class AccountIcons
 {
     public static string For(string type) => type == "Cartão de Crédito" ? "💳" : type == "Conta Corrente" ? "🏦" : "💰";
@@ -70,17 +69,11 @@ public static class BalanceMessages
             : string.Empty;
 }
 
-/// <summary><c>Consulta Reserva</c> e <c>Consulta Detalhes Reserva</c> (<c>whatsapp_handler.py</c>).</summary>
+/// <summary><c>Consulta Reserva</c> (<c>whatsapp_handler.py</c>; desvio 288: só o texto com os detalhes).</summary>
 public static class ReserveMessages
 {
     public const string NoItems =
         "🆘 *Detalhes da Reserva de Emergência*\n\n⚠️ Nenhum agendamento está incluído no cálculo da reserva.\n\n💡 _Configure seus agendamentos fixos (água, luz, aluguel, etc.)_";
-
-    public static string Summary(double monthly, double ideal, int months) =>
-        "🆘 *Cálculo da Reserva de Emergência* 🆘\n\n"
-        + $"💰 Gasto mensal essencial: *{MoneyText.Brl(monthly)}*\n"
-        + string.Create(CultureInfo.InvariantCulture, $"🎯 Reserva ideal ({months} meses): *{MoneyText.Brl(ideal)}*\n\n")
-        + "💡 _Digite *'detalhes da reserva'* para ver quais contas estão incluídas no cálculo_";
 
     public static string Details(double monthly, double ideal, int months, IReadOnlyList<ReserveLine> items)
     {
@@ -162,119 +155,6 @@ public static class PotMessages
 
         return sb.ToString();
     }
-}
-
-/// <summary><c>Listar Contas</c> (<c>admin_intents.py:ListarContasIntent</c>): agrupa por tipo na ordem da primeira aparição.</summary>
-public static class AccountListMessage
-{
-    public const string None = "❌ Você não tem contas cadastradas.";
-
-    public static string Format(IReadOnlyList<AccountRef> accounts)
-    {
-        if (accounts.Count == 0)
-        {
-            return None;
-        }
-
-        var groups = new List<(string Type, List<string> Names)>();
-        foreach (var account in accounts)
-        {
-            var index = groups.FindIndex(g => g.Type == account.Type);
-            if (index < 0)
-            {
-                groups.Add((account.Type, [account.Name]));
-            }
-            else
-            {
-                groups[index].Names.Add(account.Name);
-            }
-        }
-
-        var sb = new StringBuilder("📋 *Suas Contas Cadastradas:*\n\n");
-        foreach (var (type, names) in groups)
-        {
-            sb.Append(AccountIcons.For(type)).Append(" *").Append(type).Append("*\n");
-            foreach (var name in names)
-            {
-                sb.Append("   • ").Append(name).Append('\n');
-            }
-
-            sb.Append('\n');
-        }
-
-        return sb.Append(CultureInfo.InvariantCulture, $"_Total: {accounts.Count} conta(s)_").ToString();
-    }
-}
-
-/// <summary><c>Ajustar Saldo Inicial</c> (<c>admin_intents.py:AjustarSaldoIntent</c>).</summary>
-public static partial class AdjustBalance
-{
-    public const string MissingValue = "🤔 Não consegui identificar o valor. Exemplo: 'ajustar saldo inicial Banco Inter 5000'";
-    public const string Failed = "❌ Erro ao atualizar o saldo inicial. Tente novamente.";
-
-    /// <summary>
-    /// Valor do ajuste (auditoria 2026-11-16, M5): tira o nome da conta antes de procurar o número (senão "C6 1500" lê 6), aceita
-    /// "1.500,50", "5000.50" e o sinal de menos ("-300"), pelo mesmo leitor de números do check-in.
-    /// </summary>
-    public static double? ParseValue(string message, string? accountName = null)
-    {
-        var text = message;
-        if (!string.IsNullOrEmpty(accountName))
-        {
-            var at = text.IndexOf(accountName, StringComparison.OrdinalIgnoreCase);
-            if (at >= 0)
-            {
-                text = text.Remove(at, accountName.Length);
-            }
-        }
-
-        var match = Number().Match(text);
-        if (!match.Success || !CheckinValueParser.TryParseAmount(AsciiDigits(match.Groups["num"].Value), out var amount))
-        {
-            return null;
-        }
-
-        return (double)(match.Groups["sign"].Success ? -amount : amount);
-    }
-
-    /// <summary>A primeira conta cujo nome (sem diferenciar caixa) está contido na mensagem.</summary>
-    public static AccountRef? FindAccount(string message, IReadOnlyList<AccountRef> accounts)
-    {
-        var lower = message.ToLowerInvariant();
-        return accounts.FirstOrDefault(a => lower.Contains(a.Name.ToLowerInvariant(), StringComparison.Ordinal));
-    }
-
-    public static string NoAccountFound(IReadOnlyList<AccountRef> accounts)
-    {
-        var sb = new StringBuilder("🤔 Não consegui identificar qual conta. Contas disponíveis:\n\n");
-        foreach (var account in accounts)
-        {
-            sb.Append("• ").Append(account.Name).Append('\n');
-        }
-
-        return sb.Append("\nTente: 'ajustar saldo inicial [nome da conta] [valor]'").ToString();
-    }
-
-    public static string Success(AccountRef account, double value) =>
-        "✅ *SALDO INICIAL ATUALIZADO* ✅\n\n"
-        + $"{AccountIcons.For(account.Type)} *{account.Name}*\n"
-        + $"💵 Novo saldo inicial: *{MoneyText.Brl(value)}*\n\n"
-        + "_O saldo atual já reflete esta mudança._";
-
-    // \d do Python (str) casa dígitos Unicode; o valor é convertido pelos dígitos ASCII equivalentes.
-    private static string AsciiDigits(string text)
-    {
-        var sb = new StringBuilder(text.Length);
-        foreach (var ch in text)
-        {
-            sb.Append(char.IsDigit(ch) ? (char)('0' + (int)char.GetNumericValue(ch)) : ch);
-        }
-
-        return sb.ToString();
-    }
-
-    [GeneratedRegex(@"(?<sign>(?<![\w])-)?(?<num>\d[\d.,]*)")]
-    private static partial Regex Number();
 }
 
 /// <summary><c>Consulta Valor Fatura</c> (<c>admin_intents.py:ConsultaFaturaIntent</c>).</summary>
@@ -378,11 +258,9 @@ public static class InvoiceMessages
     private static string DayMonth(DateOnly date) => date.ToString("dd/MM", CultureInfo.InvariantCulture);
 }
 
-/// <summary><c>Consulta Categoria Específica</c> (<c>analytics_intents.py:ConsultaCategoriaIntent</c>).</summary>
+/// <summary>Categoria sem período em <c>Consulta Período</c> (desvio 288; texto de <c>analytics_intents.py:ConsultaCategoriaIntent</c>).</summary>
 public static class CategorySpendMessage
 {
-    public const string Missing = "❌ Não consegui identificar a categoria. Qual categoria quer consultar?";
-
     public static string Format(string category, double spent) =>
         $"ℹ️ *Consulta de Categoria (Este Mês)*\n\nVocê gastou *{MoneyText.Brl(spent)}* com '{category}'.";
 }

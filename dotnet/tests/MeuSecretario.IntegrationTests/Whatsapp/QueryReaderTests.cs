@@ -65,18 +65,6 @@ public class QueryReaderTests(PostgresFixture postgres) : IAsyncLifetime, IClass
     }
 
     [Fact]
-    [Trait("AC", "012-305")]
-    public async Task UpdateInitialBalance_ReportsWhetherARowChanged()
-    {
-        var account = await _env.Data.InsertAccountAsync(_user, "Nubank");
-        var foreign = await _env.Data.InsertAccountAsync(_other, "Alheia");
-
-        (await _reader.UpdateInitialBalanceAsync(_user, account, 1500.5m, CancellationToken.None)).ShouldBeTrue();
-        (await _reader.UpdateInitialBalanceAsync(_user, foreign, 1m, CancellationToken.None)).ShouldBeFalse();
-        (await _env.Data.ScalarAsync<decimal>("SELECT saldo_inicial FROM contas WHERE id = @account", new { account })).ShouldBe(1500.5m);
-    }
-
-    [Fact]
     [Trait("AC", "012-303")]
     public async Task Pots_UseEachPotsOwnPeriod_AndKeepTheRawNegativeSum()
     {

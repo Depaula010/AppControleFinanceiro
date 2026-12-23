@@ -1,4 +1,3 @@
-using MeuSecretario.Domain.Automation;
 using MeuSecretario.Domain.Whatsapp;
 
 namespace MeuSecretario.UnitTests.Domain.Whatsapp;
@@ -33,29 +32,6 @@ public class QueryDomainTests
         var (from, to, _) = PeriodQuery.Range(type, DateOnly.Parse(today, System.Globalization.CultureInfo.InvariantCulture));
         from.ShouldBe(DateOnly.Parse(saturday, System.Globalization.CultureInfo.InvariantCulture));
         to.ShouldBe(DateOnly.Parse(sunday, System.Globalization.CultureInfo.InvariantCulture));
-    }
-
-    [Theory]
-    [InlineData("ajustar saldo nubank 1.500,50", null, 1500.5)]
-    [InlineData("saldo 12.50", null, 12.5)]
-    [InlineData("saldo 0,5", null, 0.5)]
-    [InlineData("saldo 100", null, 100d)]
-    [InlineData("ajustar saldo inicial C6 1500", "C6", 1500d)] // auditoria M5: o 6 do nome da conta não é o valor
-    [InlineData("ajustar saldo inicial Inter 5000.50", "Inter", 5000.5)]
-    [InlineData("ajustar saldo inicial Inter -300", "Inter", -300d)]
-    [Trait("AC", "012-305")]
-    public void AdjustBalance_ParsesTheValue(string message, string? account, double expected) =>
-        AdjustBalance.ParseValue(message, account).ShouldBe(expected);
-
-    [Fact]
-    public void AdjustBalance_NoNumber_IsNull() => AdjustBalance.ParseValue("ajustar saldo nubank").ShouldBeNull();
-
-    [Fact]
-    [Trait("AC", "012-304")]
-    public void AccountList_GroupsByTypeInFirstAppearanceOrder()
-    {
-        AccountListMessage.Format([new AccountRef(1, "A", "Dinheiro"), new AccountRef(2, "B", "Conta Corrente"), new AccountRef(3, "C", "Dinheiro")])
-            .ShouldBe("📋 *Suas Contas Cadastradas:*\n\n💰 *Dinheiro*\n   • A\n   • C\n\n🏦 *Conta Corrente*\n   • B\n\n_Total: 3 conta(s)_");
     }
 
     [Fact]

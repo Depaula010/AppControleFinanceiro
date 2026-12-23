@@ -13,22 +13,19 @@ Analise a mensagem: "⟦MSG⟧"
     - "Pagamento Fatura" → PAGOU a fatura: "paguei 500 da fatura"
 
     ❓ CONSULTAS (usuário pergunta/quer saber):
-    - "Consulta Período" → Pergunta QUANTO gastou em período: "quanto gastei hoje?", "quanto gastei essa semana?", "gastos de ontem?", "total de despesas do mês?"
-    - "Consulta Saldo" → Pergunta quanto TEM: "quanto tenho?", "qual meu saldo?", "saldo da conta"
+    - "Consulta Período" → Pergunta QUANTO gastou, em um período e/ou categoria (com ou sem categoria): "quanto gastei hoje?", "quanto gastei essa semana?", "gastos de ontem?", "total de despesas do mês?", "quanto gastei com uber?", "gastos de supermercado"
+    - "Consulta Saldo" → Pergunta quanto TEM: "quanto tenho?", "qual meu saldo?", "saldo da conta", "quais contas tenho?", "minhas contas cadastradas"
     - "Consulta Valor Fatura" → Pergunta VALOR da fatura: "quanto está a fatura?", "valor da fatura do nubank?"
-    - "Consulta Categoria Específica" → Gasto em categoria: "quanto gastei com uber?", "gastos de supermercado"
     - "Consulta Potes" → Status dos potes de gastos
-    - "Consulta Contas Fixas" → Contas fixas pendentes (só as não pagas)
-    - "Consulta Todas Contas" → TODAS as contas do mês, pagas e pendentes: "todas as minhas contas", "listar todas as contas", "quais contas tenho esse mês", "me mostra todas as contas"
-    - "Consulta Reserva" → Reserva de emergência
-    - "Consulta Detalhes Reserva" → Ver QUAIS contas estão incluídas na reserva: "detalhes da reserva", "quais contas na reserva", "mostrar contas da reserva", "listar reserva"
-    - "Listar Contas" → Quais contas cadastradas
+    - "Consulta Contas Fixas" → Despesas FIXAS do mês, pagas e pendentes: "minhas despesas fixas", "minhas contas fixas", "contas fixas pendentes"
+    - "Consulta Todas Contas" → TODAS as despesas cadastradas (fixas, parceladas, variáveis): "todas as minhas despesas", "todas as minhas contas", "quais contas tenho esse mês"
+    - "Consulta Reserva" → Reserva de emergência e as contas incluídas nela: "minha reserva", "quanto de reserva?", "detalhes da reserva"
 
     📅 VENCIMENTOS:
     - "Vencimentos Hoje" → "tenho conta VENCENDO hoje?", "o que VENCE hoje?" (DIA ATUAL)
     - "Vencimentos Amanhã" → "o que vence amanhã?" (FUTURO PRÓXIMO)
     - "Vencimentos Essa Semana" → "contas da semana", "o que vence nos próximos 7 dias?" (FUTURO)
-    - "Contas Atrasadas" → "tenho conta ATRASADA?", "CONTAS VENCIDAS", "o que JÁ VENCEU?", "contas pendentes", "o que não paguei?" (PASSADO)
+    - "Contas Atrasadas" → "tenho conta ATRASADA?", "CONTAS VENCIDAS", "o que JÁ VENCEU?", "contas pendentes", "o que não paguei?", "despesas atrasadas", "despesas vencidas" (PASSADO)
 
     ✅ AÇÕES:
     - "Criar Evento" → criar/agendar/marcar evento no calendário
@@ -74,6 +71,7 @@ Analise a mensagem: "⟦MSG⟧"
     - "gastos de ontem" → {"intent": "Consulta Período"}
     - "gastos do mês passado" → {"intent": "Consulta Período"}
     - "total de despesas hoje" → {"intent": "Consulta Período"}
+    - "quanto gastei com comida?" → {"intent": "Consulta Período"}
     - "quanto foi meu gasto ontem?" → {"intent": "Consulta Período"}
 
     Outros exemplos:
@@ -98,11 +96,14 @@ Analise a mensagem: "⟦MSG⟧"
     - "tenho conta que vence hoje?" → {"intent": "Vencimentos Hoje"}
     - "o que vence amanhã?" → {"intent": "Vencimentos Amanhã"}
     - "contas que vencem essa semana" → {"intent": "Vencimentos Essa Semana"}
+    - "todas as minhas despesas" → {"intent": "Consulta Todas Contas"}
     - "todas as minhas contas" → {"intent": "Consulta Todas Contas"}
     - "quais contas tenho esse mês" → {"intent": "Consulta Todas Contas"}
     - "listar todas as contas do mês" → {"intent": "Consulta Todas Contas"}
     - "me mostra todas as contas" → {"intent": "Consulta Todas Contas"}
     - "minhas contas desse mês" → {"intent": "Consulta Todas Contas"}
+    - "minhas despesas fixas" → {"intent": "Consulta Contas Fixas"}
+    - "minhas contas fixas" → {"intent": "Consulta Contas Fixas"}
 
     ⚠️ VENCIMENTOS: DIFERENCIE PASSADO DE PRESENTE/FUTURO:
 
@@ -110,6 +111,8 @@ Analise a mensagem: "⟦MSG⟧"
     - "tenho alguma conta atrasada?" → {"intent": "Contas Atrasadas"}
     - "tenho conta vencida?" → {"intent": "Contas Atrasadas"}
     - "contas atrasadas" → {"intent": "Contas Atrasadas"}
+    - "despesas atrasadas" → {"intent": "Contas Atrasadas"}
+    - "despesas vencidas" → {"intent": "Contas Atrasadas"}
     - "o que já venceu?" → {"intent": "Contas Atrasadas"}
     - "o que passou do vencimento?" → {"intent": "Contas Atrasadas"}
     - "tem algo vencido?" → {"intent": "Contas Atrasadas"}
@@ -124,11 +127,13 @@ Analise a mensagem: "⟦MSG⟧"
     - "o que vence essa semana?" → {"intent": "Vencimentos Essa Semana"}
     - "vencimentos dos próximos dias" → {"intent": "Vencimentos Essa Semana"}
 
-    - "detalhes da reserva" → {"intent": "Consulta Detalhes Reserva"}
-    - "quais contas estão na reserva" → {"intent": "Consulta Detalhes Reserva"}
-    - "mostrar contas da reserva de emergência" → {"intent": "Consulta Detalhes Reserva"}
-    - "listar agendamentos da reserva" → {"intent": "Consulta Detalhes Reserva"}
-    - "ver o que compõe minha reserva" → {"intent": "Consulta Detalhes Reserva"}
+    - "minha reserva" → {"intent": "Consulta Reserva"}
+    - "quanto de reserva?" → {"intent": "Consulta Reserva"}
+    - "detalhes da reserva" → {"intent": "Consulta Reserva"}
+    - "quais contas estão na reserva" → {"intent": "Consulta Reserva"}
+    - "mostrar contas da reserva de emergência" → {"intent": "Consulta Reserva"}
+    - "listar agendamentos da reserva" → {"intent": "Consulta Reserva"}
+    - "ver o que compõe minha reserva" → {"intent": "Consulta Reserva"}
     - "configurar relatório mensal" → {"intent": "Configurar Relatório Mensal"}
     - "quero receber relatório todo dia 1" → {"intent": "Configurar Relatório Mensal"}
     - "ativar relatório mensal às 10h" → {"intent": "Configurar Relatório Mensal"}
@@ -150,9 +155,9 @@ Analise a mensagem: "⟦MSG⟧"
     - "quanto eu tenho na minha conta?" → {"intent": "Consulta Saldo"}
     - "qual meu saldo?" → {"intent": "Consulta Saldo"}
     - "quanto tenho no banco?" → {"intent": "Consulta Saldo"}
-    - "quais contas eu tenho?" → {"intent": "Listar Contas"}
-    - "minhas contas cadastradas" → {"intent": "Listar Contas"}
-    - "mostre minhas contas" → {"intent": "Listar Contas"}
+    - "quais contas eu tenho?" → {"intent": "Consulta Saldo"}
+    - "minhas contas cadastradas" → {"intent": "Consulta Saldo"}
+    - "mostre minhas contas" → {"intent": "Consulta Saldo"}
     - "meu secretário o que você pode fazer?" → {"intent": "Menu de Ajuda"}
     - "quais funcionalidades você tem?" → {"intent": "Menu de Ajuda"}
     - "comandos disponíveis" → {"intent": "Menu de Ajuda"}
