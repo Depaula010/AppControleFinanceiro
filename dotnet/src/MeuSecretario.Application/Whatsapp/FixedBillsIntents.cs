@@ -1,5 +1,4 @@
 using MeuSecretario.Application.Abstractions;
-using MeuSecretario.Application.Jobs;
 using MeuSecretario.Domain.Whatsapp;
 
 namespace MeuSecretario.Application.Whatsapp;
@@ -8,12 +7,18 @@ namespace MeuSecretario.Application.Whatsapp;
 public interface IWhatsAppFixedBillsReader
 {
     /// <summary>
-    /// <c>get_pending_bills_for_month</c>: agendamentos ativos do mês (anuais só no mês certo; contínuos com vencimento até o fim do mês, atrasados
-    /// inclusive) cuja ocorrência ainda não foi paga, pela regra do check-in (desvio 280).
+    /// Desvio 288: despesas fixas (<c>FIXO</c>, <c>LEMBRETE_VARIAVEL</c>) ativas, sem receitas, com o vencimento do mês ainda pendente e se já
+    /// houve pagamento no mês.
     /// </summary>
-    Task<IReadOnlyList<PendingBill>> ListPendingAsync(int userId, DateOnly firstDay, DateOnly lastDay, int month, CancellationToken cancellationToken);
+    Task<IReadOnlyList<FixedExpense>> ListFixedExpensesAsync(int userId, DateOnly firstDay, DateOnly lastDay, CancellationToken cancellationToken);
 
-    /// <summary><c>get_all_scheduled_bills</c>: catálogo ativo (<c>FIXO</c>, <c>LEMBRETE_VARIAVEL</c>, <c>PARCELADO</c>) por periodicidade e dia.</summary>
+    /// <summary>Desvio 288: despesas não pagas vencidas antes de <paramref name="today"/> (até 30 dias; contínuas sem limite), fora as de cartão.</summary>
+    Task<IReadOnlyList<OverdueBill>> ListOverdueBillsAsync(int userId, DateOnly today, CancellationToken cancellationToken);
+
+    /// <summary>Desvio 288: faturas vencidas com valor, pela consulta do check-in.</summary>
+    Task<IReadOnlyList<DueInvoice>> ListOverdueInvoicesAsync(int userId, DateOnly today, CancellationToken cancellationToken);
+
+    /// <summary><c>get_all_scheduled_bills</c>: catálogo ativo de despesas (<c>FIXO</c>, <c>LEMBRETE_VARIAVEL</c>, <c>PARCELADO</c>) por periodicidade e dia.</summary>
     Task<IReadOnlyList<CatalogBill>> ListCatalogAsync(int userId, CancellationToken cancellationToken);
 
     /// <summary>
@@ -26,7 +31,7 @@ public interface IWhatsAppFixedBillsReader
     Task<IReadOnlyList<DueInvoice>> ListDueInvoicesAsync(int userId, DateOnly first, DateOnly last, CancellationToken cancellationToken);
 }
 
-/// <summary><c>Consulta Contas Fixas</c> (template): contas fixas do mês que ainda não foram executadas.</summary>
+/// <summary><c>Consulta Contas Fixas</c> (template; desvio 288): despesas fixas do mês, pagas e pendentes.</summary>
 public sealed class FixedBillsIntent(IWhatsAppFixedBillsReader reader, IClock clock) : IWhatsAppIntent
 {
     public string Name => "Consulta Contas Fixas";
@@ -38,12 +43,12 @@ public sealed class FixedBillsIntent(IWhatsAppFixedBillsReader reader, IClock cl
         var today = clock.Today;
         var first = new DateOnly(today.Year, today.Month, 1);
         var last = new DateOnly(today.Year, today.Month, DateTime.DaysInMonth(today.Year, today.Month));
-        var bills = await reader.ListPendingAsync(context.User.Id, first, last, today.Month, cancellationToken);
-        return FixedBillsMessages.Pending(bills, today);
+        var expenses = await reader.ListFixedExpensesAsync(context.User.Id, first, last, cancellationToken);
+        return FixedBillsMessages.Fixed(expenses, today);
     }
 }
 
-/// <summary><c>Consulta Todas Contas</c> (template): catálogo completo de agendamentos, sem filtro de mês.</summary>
+/// <summary><c>Consulta Todas Contas</c> (template): catálogo completo de despesas agendadas, sem filtro de mês.</summary>
 public sealed class AllBillsIntent(IWhatsAppFixedBillsReader reader) : IWhatsAppIntent
 {
     public string Name => "Consulta Todas Contas";
@@ -109,11 +114,8 @@ public sealed class DueWeekIntent(IWhatsAppFixedBillsReader reader, IClock clock
     protected override (DateOnly Start, DateOnly End, DateOnly Reference) Range(DateOnly today) => (today, today.AddDays(7), today);
 }
 
-/// <summary>
-/// <c>Contas Atrasadas</c> (template): snapshot do <see cref="NightlyCheckinService"/> (013) e o texto do check-in em modo leitura, sem
-/// sessão no Redis.
-/// </summary>
-public sealed class OverdueIntent(NightlyCheckinService checkin, IClock clock) : IWhatsAppIntent
+/// <summary><c>Contas Atrasadas</c> (template; desvio 288): despesas e faturas vencidas há 1 dia ou mais.</summary>
+public sealed class OverdueIntent(IWhatsAppFixedBillsReader reader, IClock clock) : IWhatsAppIntent
 {
     public string Name => "Contas Atrasadas";
 
@@ -122,7 +124,8 @@ public sealed class OverdueIntent(NightlyCheckinService checkin, IClock clock) :
     public async Task<string> HandleAsync(IntentContext context, CancellationToken cancellationToken)
     {
         var today = clock.Today;
-        var snapshot = await checkin.CollectSnapshotAsync(context.User.Id, today, cancellationToken);
-        return CheckinSnapshotMessage.Format(snapshot, today);
+        var bills = await reader.ListOverdueBillsAsync(context.User.Id, today, cancellationToken);
+        var invoices = await reader.ListOverdueInvoicesAsync(context.User.Id, today, cancellationToken);
+        return OverdueMessage.Format(bills, invoices, today);
     }
 }

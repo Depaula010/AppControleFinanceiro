@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Text;
 using MeuSecretario.Domain.Automation;
-using MeuSecretario.Domain.Jobs;
 
 namespace MeuSecretario.Domain.Whatsapp;
 
@@ -105,23 +104,58 @@ public static class DueDatesMessage
     private static string Brl(decimal value) => MoneyText.Brl((double)value);
 }
 
-/// <summary><c>Contas Atrasadas</c> (<c>notification_intents.py</c>): o snapshot e o texto do check-in noturno em modo leitura.</summary>
-public static class CheckinSnapshotMessage
-{
-    public const string AllPaid = "✅ Você não tem contas atrasadas! Tudo em dia! 🎉";
+/// <summary>Despesa vencida e não paga (desvio 288).</summary>
+public sealed record OverdueBill(string Description, decimal? Amount, DateOnly DueDate, int? TotalInstallments = null, int? ExecutedInstallments = null);
 
-    /// <summary>
-    /// Snapshot vazio, ou formatador sem conteúdo, vira a frase positiva. Com fatura vencida o formatador lança (desvio 130,
-    /// proposto): a exceção sobe e a intenção responde o texto genérico, como o <c>KeyError</c> do Flask.
-    /// </summary>
-    public static string Format(CheckinSnapshot snapshot, DateOnly today)
+/// <summary>Texto de <c>Contas Atrasadas</c> (desvio 288): despesas e faturas vencidas, com os dias de atraso e o total.</summary>
+public static class OverdueMessage
+{
+    public const string AllPaid = "✅ Você não tem despesas atrasadas! Tudo em dia! 🎉";
+
+    public static string Format(IReadOnlyList<OverdueBill> bills, IReadOnlyList<DueInvoice> invoices, DateOnly today)
     {
-        ArgumentNullException.ThrowIfNull(snapshot);
-        if (snapshot.IsEmpty)
+        ArgumentNullException.ThrowIfNull(bills);
+        ArgumentNullException.ThrowIfNull(invoices);
+        if (bills.Count == 0 && invoices.Count == 0)
         {
             return AllPaid;
         }
 
-        return CheckinMessageFormatter.Format(snapshot, today, null) is { Length: > 0 } message ? message : AllPaid;
+        var sb = new StringBuilder("🔴 *DESPESAS ATRASADAS* 🔴\n\n");
+        if (bills.Count > 0)
+        {
+            sb.Append("*💰 Despesas:*\n");
+            foreach (var bill in bills)
+            {
+                sb.Append("• ").Append(Bills.InstallmentLabel.Next(bill.Description, bill.ExecutedInstallments, bill.TotalInstallments))
+                    .Append(" - ").Append(bill.Amount is { } amount ? Brl(amount) : "valor variável").Append('\n');
+                AppendDue(sb, bill.DueDate, today);
+            }
+
+            sb.Append('\n');
+        }
+
+        if (invoices.Count > 0)
+        {
+            sb.Append("*💳 Faturas:*\n");
+            foreach (var invoice in invoices)
+            {
+                sb.Append("• ").Append(invoice.Card).Append(" - ").Append(Brl(invoice.Value)).Append('\n');
+                AppendDue(sb, invoice.DueDate, today);
+            }
+
+            sb.Append('\n');
+        }
+
+        var total = bills.Sum(b => b.Amount ?? 0m) + invoices.Sum(i => i.Value);
+        return sb.Append("*Total:* ").Append(Brl(total)).ToString();
     }
+
+    private static void AppendDue(StringBuilder sb, DateOnly due, DateOnly today)
+    {
+        var days = today.DayNumber - due.DayNumber;
+        sb.Append(CultureInfo.InvariantCulture, $"  Venceu em {due:dd/MM/yyyy} ({days} {(days == 1 ? "dia" : "dias")})\n");
+    }
+
+    private static string Brl(decimal value) => MoneyText.Brl((double)value);
 }

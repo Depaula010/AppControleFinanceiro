@@ -126,3 +126,7 @@ Fakes: o harness do Python guarda o roteiro (`intent`, saídas dos serviços); o
 ## 6. Ordem de entrega
 
 012-0 → 012a → 012b → 012c → 012d → 012e → 012f → 012g → 012h. Cada uma termina com `dotnet build` sem warnings e `dotnet test dotnet/MeuSecretario.slnx` verde, `tasks.md` marcado e commit. A 012g depende do pacote ScottPlot; se o restore ou as bibliotecas nativas falharem, a porta `IChartRenderer` e todo o resto da 012g entram e o renderizador fica como pendência registrada em `tasks.md`.
+
+## Desvio 288 (intenções de consulta enxutas)
+
+Os nomes internos continuam. `FixedBillsReader` ganha `ListFixedExpensesAsync`, `ListOverdueBillsAsync` e `ListOverdueInvoicesAsync` (este reutiliza `CheckinQueries.OverdueInvoicesSql`); `OverdueIntent` deixa de usar `NightlyCheckinService`; `ReserveIntent` responde os detalhes; `PeriodIntent` absorve a categoria sem período. Sem rota, JSON ou migration.

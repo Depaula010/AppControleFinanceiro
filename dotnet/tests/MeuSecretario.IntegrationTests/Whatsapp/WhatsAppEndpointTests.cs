@@ -113,6 +113,12 @@ public class WhatsAppEndpointParityTests(PostgresFixture postgres) : IAsyncLifet
                 ? JsonNode.Parse("""{"status": "erro", "mensagem": "Dados faltando"}""")
                 : JsonNode.Parse(result.GetProperty("body").GetRawText());
 
+            // Desvio 288: os cenários que respondem com o menu de ajuda esperam o menu atual (conferido pela fixture help_menu).
+            if (expectedBody!["resposta"]?.GetValue<string>().StartsWith("📚 *MENU DE FUNCIONALIDADES*", StringComparison.Ordinal) == true)
+            {
+                expectedBody["resposta"] = WhatsAppPrompts.HelpMenuText();
+            }
+
             ((int)status).ShouldBe(expectedStatus, name);
             JsonNode.DeepEquals(JsonNode.Parse(body), expectedBody).ShouldBeTrue($"{name}: {body}");
 

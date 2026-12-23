@@ -1,6 +1,6 @@
 # Desvio 289 — Com o Redis fora, o webhook processa a mensagem (não a trata como repetida)
 
-- **Estado:** implementado; aguardando aprovação do Rafael (vale a aprovação do PR)
+- **Estado:** implementado; aprovado pelo Rafael (PR #76)
 - **Features afetadas:** 012 (WhatsApp)
 - **Severidade:** correção do desvio 259
 

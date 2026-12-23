@@ -52,6 +52,8 @@ public static class MessageIntent
         "add", "criar", "registrar", "lançar", "lancar", "agendar",
         "evento", "compromisso", "agenda", "horário", "horario",
         "config", "configurar", "mudar", "alterar",
+        // Desvio 288: "despesas atrasadas" e "minha reserva" não são resposta ao check-in.
+        "despesa", "reserva",
     ];
 
     /// <summary><c>texto.strip().lower()</c>.</summary>

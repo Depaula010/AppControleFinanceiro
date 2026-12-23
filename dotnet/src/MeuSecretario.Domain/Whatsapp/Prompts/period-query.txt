@@ -10,8 +10,11 @@ Analise a pergunta: "⟦MSG⟧"
     - "este mês" → {"period_type": "este_mes"}
     - "mês passado" → {"period_type": "mes_passado"}
 
+    Se nenhum período for dito, responda {"period_type": null}.
+
     Se mencionar uma categoria específica, inclua também:
     {"period_type": "...", "categoria": "supermercado"}
+    Sem período e com categoria: {"period_type": null, "categoria": "..."}
 
     Responda APENAS com JSON.
 
@@ -20,3 +23,6 @@ Analise a pergunta: "⟦MSG⟧"
     - "gastos do final de semana" → {"period_type": "final_de_semana"}
     - "quanto gastei com uber esta semana?" → {"period_type": "esta_semana", "categoria": "uber"}
     
+    - "quanto gastei com supermercado" → {"period_type": null, "categoria": "Supermercado / Mercearia"}
+    - "qual foi meu gasto com lazer?" → {"period_type": null, "categoria": "Lazer e Entretenimento"}
+    - "quanto gastei com comida?" → {"period_type": null, "categoria": "Alimentação"}

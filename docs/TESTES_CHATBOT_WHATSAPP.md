@@ -207,14 +207,14 @@
 
 **Status Geral**: ⏳ | ✅ | ❌
 
-#### TC006.1 - Reserva Básica
-- **Mensagem**: "Quanto já tenho de reserva?"
-- **Esperado**: Gasto mensal + Reserva ideal + Atual + % + barra
+#### TC006.1 - Minha Reserva
+- **Mensagem**: "Minha reserva"
+- **Esperado**: Resumo (gasto mensal essencial + reserva ideal) e as contas incluídas, numa só resposta
 - **Resultado**: ⏳ | ✅ | ❌
 - **Dados Exibidos**: _______________________
 
 #### TC006.2 - Reserva Variação
-- **Mensagem**: "Status da minha reserva de emergência"
+- **Mensagem**: "Quanto de reserva?" / "Detalhes da reserva"
 - **Esperado**: Mesma resposta
 - **Resultado**: ⏳ | ✅ | ❌
 
@@ -257,31 +257,35 @@
 
 ---
 
-### TC009: Consulta Categoria Específica
+### TC009: Gasto por Categoria (Consulta Período)
 
-**Status Geral**: ⏳ | ✅ | ❌ | 🔴 Não Implementado
+**Status Geral**: ⏳ | ✅ | ❌
 
-#### TC009.1 - Categoria Alimentação
-- **Mensagem**: "Quanto gastei com alimentação?"
-- **Resultado**: ⏳ | ✅ | ❌ | 🔴
+#### TC009.1 - Categoria sem período
+- **Mensagem**: "Quanto gastei com comida?"
+- **Esperado**: "Consulta de Categoria (Este Mês)"
+- **Resultado**: ⏳ | ✅ | ❌
 
-#### TC009.2 - Categoria Transporte
-- **Mensagem**: "Gastos de transporte esse mês"
-- **Resultado**: ⏳ | ✅ | ❌ | 🔴
+#### TC009.2 - Categoria com período
+- **Mensagem**: "Quanto gastei com transporte essa semana?"
+- **Esperado**: Gastos da categoria no período, com as transações
+- **Resultado**: ⏳ | ✅ | ❌
 
 ---
 
-### TC010: Consulta Contas Fixas
+### TC010: Despesas Fixas e Todas as Despesas
 
-**Status Geral**: ⏳ | ✅ | ❌ | 🔴 Não Implementado
+**Status Geral**: ⏳ | ✅ | ❌
 
-#### TC010.1 - Contas Fixas
-- **Mensagem**: "Minhas contas fixas"
-- **Resultado**: ⏳ | ✅ | ❌ | 🔴
+#### TC010.1 - Despesas Fixas
+- **Mensagem**: "Minhas despesas fixas" (ou "minhas contas fixas")
+- **Esperado**: Fixas do mês, pendentes e pagas, sem receitas; total previsto e quanto falta
+- **Resultado**: ⏳ | ✅ | ❌
 
-#### TC010.2 - Agendamentos
-- **Mensagem**: "Quais agendamentos tenho?"
-- **Resultado**: ⏳ | ✅ | ❌ | 🔴
+#### TC010.2 - Todas as Despesas
+- **Mensagem**: "Todas as minhas despesas" (ou "todas as minhas contas")
+- **Esperado**: Cadastro completo de despesas por periodicidade, sem receitas
+- **Resultado**: ⏳ | ✅ | ❌
 
 ---
 
@@ -353,23 +357,23 @@
 
 ---
 
-### TC015: Contas Atrasadas
+### TC015: Despesas Atrasadas
 
 **Status Geral**: ⏳ | ✅ | ❌
 
 #### TC015.1 - Com Atrasadas
-- **Mensagem**: "Tenho alguma conta atrasada?"
-- **Esperado**: Lista + dias de atraso + total
+- **Mensagem**: "Despesas atrasadas"
+- **Esperado**: Despesas e faturas vencidas há 1 dia ou mais, data, dias de atraso e total
 - **Resultado**: ⏳ | ✅ | ❌
 - **Itens Atrasados**: _______________________
 
 #### TC015.2 - Variação
-- **Mensagem**: "Contas vencidas"
+- **Mensagem**: "Contas vencidas" / "Tenho alguma conta atrasada?"
 - **Resultado**: ⏳ | ✅ | ❌
 
 #### TC015.3 - Sem Atrasadas
-- **Mensagem**: "Contas atrasadas" (se nenhuma)
-- **Esperado**: "Nenhuma conta atrasada! 🎉"
+- **Mensagem**: "Despesas atrasadas" (se nenhuma)
+- **Esperado**: "Você não tem despesas atrasadas! Tudo em dia! 🎉"
 - **Resultado**: ⏳ | ✅ | ❌
 
 ---
@@ -406,36 +410,19 @@
 
 ## ⚙️ CATEGORIA 6: ADMINISTRAÇÃO
 
-### TC025: Listar Contas
+### TC025: Contas Cadastradas (Consulta Saldo)
 
 **Status Geral**: ⏳ | ✅ | ❌
 
-#### TC025.1 - Listar Todas
-- **Mensagem**: "Quais minhas contas?"
-- **Esperado**: Lista com tipos e saldos
+#### TC025.1 - Listar pelo saldo
+- **Mensagem**: "Quais contas eu tenho?" / "Qual meu saldo?"
+- **Esperado**: Contas com tipos e saldos e o total geral
 - **Resultado**: ⏳ | ✅ | ❌
 - **Contas Exibidas**: _______________________
 
-#### TC025.2 - Variação 1
-- **Mensagem**: "Listar contas cadastradas"
+#### TC025.2 - Variação
+- **Mensagem**: "Minhas contas cadastradas" / "Mostre minhas contas"
 - **Resultado**: ⏳ | ✅ | ❌
-
-#### TC025.3 - Variação 2
-- **Mensagem**: "Mostrar minhas contas bancárias"
-- **Resultado**: ⏳ | ✅ | ❌
-
----
-
-### TC026: Ajustar Saldo Inicial
-
-**Status Geral**: ⏳ | ✅ | ❌ | ⚠️ CUIDADO!
-
-#### TC026.1 - Ajustar Saldo
-- **⚠️ ANOTAR SALDO ORIGINAL**: R$ _______
-- **Mensagem**: "Ajustar saldo do Nubank para 1500"
-- **Resultado**: ⏳ | ✅ | ❌
-- **Saldo Alterado**: ⏳ | ✅ | ❌
-- **⚠️ RESTAURADO**: ⏳ | ✅
 
 ---
 

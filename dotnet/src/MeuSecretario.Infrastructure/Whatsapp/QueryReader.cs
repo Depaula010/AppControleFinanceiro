@@ -208,16 +208,6 @@ public sealed class WhatsAppQueryReader(IDbConnectionFactory connections, IClock
                 l.TipoAgendamento == "PARCELADO" && l.TotalParcelas is { } and not 0 ? $"{l.ParcelasExecutadas}/{l.TotalParcelas}" : null))]);
     }
 
-    public async Task<bool> UpdateInitialBalanceAsync(int userId, int accountId, decimal value, CancellationToken cancellationToken)
-    {
-        await using var connection = await connections.OpenAsync(cancellationToken);
-        var changed = await connection.ExecuteAsync(new CommandDefinition(
-            "UPDATE contas SET saldo_inicial = @value WHERE id = @accountId AND usuario_id = @userId",
-            new { value, accountId, userId },
-            cancellationToken: cancellationToken));
-        return changed > 0;
-    }
-
     public async Task<double> GetCategorySpendingAsync(int userId, string categoryName, DateOnly today, CancellationToken cancellationToken)
     {
         await using var connection = await connections.OpenAsync(cancellationToken);

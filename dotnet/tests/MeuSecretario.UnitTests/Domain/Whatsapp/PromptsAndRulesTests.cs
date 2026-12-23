@@ -14,7 +14,6 @@ public class WhatsAppPromptsTests
         "intent" => WhatsAppPrompts.Intent(message),
         "transfer-details" => WhatsAppPrompts.TransferDetails(message, accountsJson!),
         "invoice-payment-details" => WhatsAppPrompts.InvoicePaymentDetails(message, accountsJson!),
-        "category-query" => WhatsAppPrompts.CategoryQuery(message),
         "period-query" => WhatsAppPrompts.PeriodQuery(message),
         "chart-type" => WhatsAppPrompts.ChartType(message),
         "payment-items" => WhatsAppPrompts.PaymentItems(message),
@@ -230,6 +229,10 @@ public class MessageIntentTests
     [InlineData("quanto devo?", true)]
     [InlineData("Criar evento", true)]
     [InlineData("horário livre", true)]
+    [InlineData("despesas atrasadas", true)]
+    [InlineData("minhas despesas fixas", true)]
+    [InlineData("minha reserva", true)]
+    [InlineData("reservado", false)]
     [InlineData("1,2", false)]
     [InlineData("depois", false)]
     [Trait("AC", "012-015")]
@@ -237,9 +240,9 @@ public class MessageIntentTests
 
     [Fact]
     [Trait("AC", "012-015")]
-    public void EscapeKeywords_AreTheThirtyOneOfTheFlask()
+    public void EscapeKeywords_AreTheThirtyOneOfTheFlask_PlusDespesaAndReserva_Deviation288()
     {
-        MessageIntent.EscapeKeywords.Count.ShouldBe(31);
+        MessageIntent.EscapeKeywords.Count.ShouldBe(33);
     }
 
     [Theory]

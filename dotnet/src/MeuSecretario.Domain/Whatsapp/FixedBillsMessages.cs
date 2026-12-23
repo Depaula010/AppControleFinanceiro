@@ -4,11 +4,11 @@ using MeuSecretario.Domain.Automation;
 
 namespace MeuSecretario.Domain.Whatsapp;
 
-/// <summary>Conta fixa ainda não executada no mês (<c>get_pending_bills_for_month</c>, só as colunas que o texto usa).</summary>
-/// <remarks><c>TotalInstallments</c> só existe em <c>PARCELADO</c>; com ele a linha mostra a parcela da vez (desvio 269).</remarks>
-public sealed record PendingBill(
-    string Description, double Amount, string Category, int Day, string AccountType, string GroupName,
-    int? TotalInstallments = null, int? ExecutedInstallments = null);
+/// <summary>Despesa fixa do mês (desvio 288).</summary>
+/// <param name="DueDate">Vencimento ainda não pago; <c>null</c> = nada pendente.</param>
+/// <param name="Paid">Houve pagamento no mês.</param>
+/// <param name="Month"><c>mes_execucao</c> (só anual).</param>
+public sealed record FixedExpense(string Description, decimal? Amount, DateOnly? DueDate, bool Paid, int? Month, string AccountType);
 
 /// <summary>Agendamento ativo do catálogo (<c>get_all_scheduled_bills</c>); <c>Periodicity</c> nulo vale <c>MENSAL</c>.</summary>
 /// <remarks><c>TotalInstallments</c> só existe em <c>PARCELADO</c>; com ele a linha mostra as parcelas já pagas (desvio 269).</remarks>
@@ -17,23 +17,21 @@ public sealed record CatalogBill(
     int? TotalInstallments = null, int? ExecutedInstallments = null);
 
 /// <summary>
-/// Textos de <c>Consulta Contas Fixas</c> e <c>Consulta Todas Contas</c> (<c>FixedBillsService.list_pending_bills_formatted</c> e
-/// <c>list_all_bills_formatted</c>, <c>fixed_bills_service.py</c>). Valores em <see cref="double"/>, como o <c>float</c> do Python.
+/// Textos de <c>Consulta Contas Fixas</c> (desvio 288; somas em <see cref="decimal"/>) e <c>Consulta Todas Contas</c>
+/// (<c>list_all_bills_formatted</c>, <c>fixed_bills_service.py</c>; valores em <see cref="double"/>, como o <c>float</c> do Python).
 /// </summary>
 public static class FixedBillsMessages
 {
-    public const string NoPending = "✅ Você não tem contas fixas pendentes este mês! 🎉";
+    public const string NoFixed = "📋 Você não tem despesas fixas cadastradas.";
 
-    public const string NoCatalog = "📋 Você não tem contas recorrentes cadastradas.";
+    public const string NoCatalog = "📋 Você não tem despesas cadastradas.";
 
     private const string CardAccountType = "Cartão de Crédito";
-
-    private const string IncomeGroup = "Renda";
 
     private static readonly string[] Months =
         ["", "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 
-    private static readonly string[] CatalogOrder = ["SEMANAL", "QUINZENAL", "MENSAL", "ANUAL"];
+    private static readonly string[] CatalogOrder = ["DIARIA", "SEMANAL", "QUINZENAL", "MENSAL", "ANUAL"];
 
     /// <summary>Quanto cada periodicidade pesa no total mensal (o mesmo fator de <c>/api/bills/summary</c>); <c>ANUAL</c> fica de fora.</summary>
     private static double? MonthlyFactor(string period) => period switch
@@ -47,6 +45,7 @@ public static class FixedBillsMessages
 
     private static string PeriodLabel(string period) => period switch
     {
+        "DIARIA" => "⏰ DIÁRIA",
         "SEMANAL" => "🔄 SEMANAL",
         "QUINZENAL" => "🔄 QUINZENAL",
         "MENSAL" => "📅 MENSAL",
@@ -58,93 +57,29 @@ public static class FixedBillsMessages
     public static string MonthYear(DateOnly date) =>
         string.Create(CultureInfo.InvariantCulture, $"{Months[date.Month]}/{date.Year:0000}");
 
-    public static string Pending(IReadOnlyList<PendingBill> bills, DateOnly today)
+    public static string Fixed(IReadOnlyList<FixedExpense> expenses, DateOnly today)
     {
-        ArgumentNullException.ThrowIfNull(bills);
-        if (bills.Count == 0)
+        ArgumentNullException.ThrowIfNull(expenses);
+        if (expenses.Count == 0)
         {
-            return NoPending;
+            return NoFixed;
         }
 
-        var normal = new List<Item>();
-        var card = new List<Item>();
-        var incomes = new List<Item>();
-        foreach (var bill in bills)
-        {
-            var (status, neutral) = Status(bill.Day, today);
-            var item = new Item(Bills.InstallmentLabel.Next(bill.Description, bill.ExecutedInstallments, bill.TotalInstallments), bill.Amount, bill.Category, status, neutral);
-            if (bill.GroupName == IncomeGroup)
-            {
-                incomes.Add(item);
-            }
-            else if (bill.AccountType == CardAccountType)
-            {
-                card.Add(item);
-            }
-            else
-            {
-                normal.Add(item);
-            }
-        }
+        var pending = expenses.Where(e => e.DueDate is not null).ToList();
+        var paid = expenses.Where(e => e.DueDate is null && e.Paid).ToList();
+        var notDue = expenses.Where(e => e.DueDate is null && !e.Paid).ToList();
 
         var sb = new StringBuilder();
-        sb.Append(CultureInfo.InvariantCulture, $"📋 *CONTAS FIXAS PENDENTES - {MonthYear(today).ToUpperInvariant()}* 📋\n\n");
+        sb.Append(CultureInfo.InvariantCulture, $"📋 *DESPESAS FIXAS - {MonthYear(today).ToUpperInvariant()}* 📋\n\n");
+        AppendSection(sb, "⏳ *PENDENTES*", pending, e => Status(e, today));
+        AppendSection(sb, "✅ *PAGAS*", paid, e => IsCard(e) ? "💳 Na fatura" : null);
+        AppendSection(sb, "📆 *SEM VENCIMENTO NESTE MÊS*", notDue, NotDueNote);
 
-        double totalNormal = 0;
-        double totalCard = 0;
-        double totalIncomes = 0;
-
-        if (normal.Count > 0)
-        {
-            sb.Append("💸 *DESPESAS:*\n\n");
-            var index = 1;
-            foreach (var item in normal)
-            {
-                totalNormal += item.Amount;
-                AppendPending(sb, index++, item, "💰", item.Status);
-            }
-        }
-
-        if (card.Count > 0)
-        {
-            sb.Append("💳 *CARTÃO DE CRÉDITO (na fatura):*\n\n");
-            var index = 1;
-            foreach (var item in card)
-            {
-                totalCard += item.Amount;
-                AppendPending(sb, index++, item, "💰", "ℹ️ " + item.NeutralStatus);
-            }
-        }
-
-        if (incomes.Count > 0)
-        {
-            sb.Append("💰 *RECEITAS:*\n\n");
-            var index = 1;
-            foreach (var item in incomes)
-            {
-                totalIncomes += item.Amount;
-                AppendPending(sb, index++, item, "💵", item.Status);
-            }
-        }
-
+        var remaining = pending.Sum(e => e.Amount ?? 0m);
+        var total = remaining + paid.Sum(e => e.Amount ?? 0m);
         sb.Append("━━━━━━━━━━━━━━━━━━━━\n");
-        if (normal.Count > 0)
-        {
-            sb.Append("💸 Total Despesas: ").Append(MoneyText.Brl(totalNormal)).Append('\n');
-        }
-
-        if (card.Count > 0)
-        {
-            sb.Append("💳 Total Cartão: ").Append(MoneyText.Brl(totalCard)).Append('\n');
-        }
-
-        if (incomes.Count > 0)
-        {
-            sb.Append("💰 Total Receitas: ").Append(MoneyText.Brl(totalIncomes)).Append('\n');
-        }
-
-        var balance = totalIncomes - (totalNormal + totalCard);
-        return sb.Append("📊 Saldo Líquido: ").Append(MoneyText.Brl(balance)).ToString();
+        sb.Append("💸 Total previsto: ").Append(Brl(total)).Append('\n');
+        return sb.Append("⏳ Falta pagar (previsto): ").Append(Brl(remaining)).ToString();
     }
 
     public static string Catalog(IReadOnlyList<CatalogBill> bills)
@@ -166,11 +101,7 @@ public static class FixedBillsMessages
                 groups[period] = group;
             }
 
-            if (bill.GroupName == IncomeGroup)
-            {
-                group.Incomes.Add(item);
-            }
-            else if (bill.AccountType == CardAccountType)
+            if (bill.AccountType == CardAccountType)
             {
                 group.Card.Add(item);
             }
@@ -180,7 +111,7 @@ public static class FixedBillsMessages
             }
         }
 
-        var sb = new StringBuilder("📋 *TODAS AS SUAS CONTAS RECORRENTES* 📋\n\n");
+        var sb = new StringBuilder("📋 *TODAS AS SUAS DESPESAS* 📋\n\n");
         double monthlyTotal = 0;
         foreach (var period in CatalogOrder)
         {
@@ -217,16 +148,6 @@ public static class FixedBillsMessages
                 sb.Append('\n');
             }
 
-            if (group.Incomes.Count > 0)
-            {
-                sb.Append("💰 *Receitas:*\n");
-                foreach (var item in group.Incomes)
-                {
-                    AppendCatalog(sb, item);
-                }
-
-                sb.Append('\n');
-            }
         }
 
         if (monthlyTotal != 0)
@@ -239,34 +160,64 @@ public static class FixedBillsMessages
         return sb.ToString();
     }
 
-    /// <summary>
-    /// Status do vencimento no mês de <paramref name="today"/> (<c>date(hoje.year, hoje.month, dia_execucao)</c>): dia fora do mês
-    /// (0, 31 em mês curto...) é o <c>ValueError</c> do Python e cai no texto simples.
-    /// </summary>
-    private static (string Status, string Neutral) Status(int day, DateOnly today)
+    private static bool IsCard(FixedExpense expense) => expense.AccountType == CardAccountType;
+
+    /// <summary>Status pela data do vencimento pendente; o cartão cobra sozinho na fatura, então nunca fica "atrasado".</summary>
+    private static string Status(FixedExpense expense, DateOnly today)
     {
-        var dayText = day.ToString(CultureInfo.InvariantCulture);
-        if (day < 1 || day > DateTime.DaysInMonth(today.Year, today.Month))
+        var due = expense.DueDate!.Value;
+        var date = due.ToString("dd/MM", CultureInfo.InvariantCulture);
+        if (IsCard(expense))
         {
-            return ($"Vence dia {dayText}", $"Debitado dia {dayText}");
+            return $"💳 Na fatura ({date})";
         }
 
-        var remaining = new DateOnly(today.Year, today.Month, day).DayNumber - today.DayNumber;
-        var remainingText = remaining.ToString(CultureInfo.InvariantCulture);
-        if (remaining < 0)
+        var remaining = due.DayNumber - today.DayNumber;
+        return remaining switch
         {
-            return ("🔴 ATRASADO", $"Debitado dia {dayText}");
-        }
-
-        if (remaining == 0)
-        {
-            return ("⚠️ VENCE HOJE", "Debitado hoje");
-        }
-
-        return remaining <= 3
-            ? ($"🟡 Vence em {remainingText} dias", $"Será debitado em {remainingText} dias")
-            : ($"🟢 Vence dia {dayText}", $"Será debitado dia {dayText}");
+            < 0 => $"🔴 ATRASADO (venceu {date})",
+            0 => "⚠️ VENCE HOJE",
+            1 => "🟡 Vence em 1 dia",
+            <= 3 => string.Create(CultureInfo.InvariantCulture, $"🟡 Vence em {remaining} dias"),
+            _ => $"🟢 Vence {date}",
+        };
     }
+
+    private static string? NotDueNote(FixedExpense expense)
+    {
+        var month = expense.Month is >= 1 and <= 12 ? $"Vence em {Months[expense.Month.Value]}" : null;
+        if (!IsCard(expense))
+        {
+            return month;
+        }
+
+        return month is null ? "💳 Na fatura" : $"💳 Na fatura · {month}";
+    }
+
+    private static void AppendSection(StringBuilder sb, string title, List<FixedExpense> expenses, Func<FixedExpense, string?> note)
+    {
+        if (expenses.Count == 0)
+        {
+            return;
+        }
+
+        sb.Append(title).Append("\n\n");
+        var index = 1;
+        foreach (var expense in expenses)
+        {
+            sb.Append(CultureInfo.InvariantCulture, $"{index++}. {expense.Description}\n")
+                .Append("   💰 ").Append(expense.Amount is { } amount ? Brl(amount) : "valor variável").Append('\n');
+            if (note(expense) is { } line)
+            {
+                sb.Append("   ").Append(line).Append('\n');
+            }
+
+            sb.Append('\n');
+        }
+    }
+
+    /// <summary>O valor do banco tem duas casas, então passar por <see cref="double"/> na formatação não muda o texto.</summary>
+    private static string Brl(decimal value) => MoneyText.Brl((double)value);
 
     private static string Due(string period, int day, int? month)
     {
@@ -282,22 +233,16 @@ public static class FixedBillsMessages
                     ? (m is >= 1 and <= 12 ? Months[m] : m.ToString(CultureInfo.InvariantCulture))
                     : "?";
                 return $"{name}, dia {dayText}";
+            case "DIARIA":
+                return "todo dia";
             default:
                 return $"dia {dayText}";
         }
     }
 
-    private static void AppendPending(StringBuilder sb, int index, Item item, string moneyIcon, string status) =>
-        sb.Append(CultureInfo.InvariantCulture, $"{index}. {item.Description}\n")
-            .Append("   ").Append(moneyIcon).Append(' ').Append(MoneyText.Brl(item.Amount)).Append('\n')
-            .Append("   📊 ").Append(item.Category).Append('\n')
-            .Append("   ").Append(status).Append("\n\n");
-
     private static void AppendCatalog(StringBuilder sb, CatalogItem item) =>
         sb.Append("  • ").Append(item.Description).Append('\n')
             .Append("    ").Append(MoneyText.Brl(item.Amount)).Append(" · ").Append(item.Due).Append('\n');
-
-    private sealed record Item(string Description, double Amount, string Category, string Status, string NeutralStatus);
 
     private sealed record CatalogItem(string Description, double Amount, string Due);
 
@@ -306,7 +251,5 @@ public static class FixedBillsMessages
         public List<CatalogItem> Expenses { get; } = [];
 
         public List<CatalogItem> Card { get; } = [];
-
-        public List<CatalogItem> Incomes { get; } = [];
     }
 }

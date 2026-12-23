@@ -20,8 +20,6 @@ public static partial class WhatsAppPrompts
 
     public static string InvoicePaymentDetails(string message, string accountsJson) => Render("invoice-payment-details", message, accountsJson);
 
-    public static string CategoryQuery(string message) => Render("category-query", message);
-
     public static string PeriodQuery(string message) => Render("period-query", message);
 
     public static string ChartType(string message) => Render("chart-type", message);
