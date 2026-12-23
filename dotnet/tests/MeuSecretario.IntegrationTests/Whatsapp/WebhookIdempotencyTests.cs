@@ -72,4 +72,17 @@ public sealed class WebhookIdempotencyTests(PostgresFixture postgres) : IAsyncLi
         retry.Status.ShouldBe(HttpStatusCode.OK);
         Reply(retry.Body).ShouldContain("MENU DE FUNCIONALIDADES");
     }
+
+    [Fact]
+    [Trait("AC", "012-018")]
+    public async Task WithRedisDown_AMessageWithId_IsStillProcessed()
+    {
+        _env.Cache.Available = false;
+        _env.Llm.Then(Help);
+
+        var response = await SendAsync("3EB0DDD4");
+
+        response.Status.ShouldBe(HttpStatusCode.OK);
+        Reply(response.Body).ShouldContain("MENU DE FUNCIONALIDADES");
+    }
 }
